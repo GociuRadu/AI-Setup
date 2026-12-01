@@ -30,9 +30,9 @@ Turn one stage or topic into **one** note, `Learn/<Topic>.md`, read top to botto
 2. **Research:** one `researcher` per question, in parallel, each asked for primary sources it opened, with URL and year, at most 35 lines back. Start from [sources.md](sources.md).
    - **Standard:** how the body of knowledge and the standards define the topic; its inputs, outputs, roles and named techniques.
    - **Practice:** what teams use today, what grows or fades (surveys, Technology Radar), with year and sample.
-   - **Market:** what job ads, `roadmap.sh` and interview guides ask at junior-to-mid level.
+   - **Market:** what job ads, `roadmap.sh` and interview guides ask at junior-to-mid level, and what a developer does in this stage, step by step, by level.
 
-   Open a source yourself before its fact goes into the note; popularity needs a source at most 2 years old; sources that disagree are both shown. Not opened: leave it out. A fact that can age carries its year inline ("standard since 2024").
+   Open a source yourself before its fact goes into the note; popularity needs a source at most 2 years old; sources that disagree are both shown. Not opened: leave it out. The note states the fact, not who said it: no `Source:` lines, standard or survey names, quotes from standards or usage percentages in the text; a year only in the approach table's Status column.
 3. **Order:** sections in learning order; each term explained where first used; the glossary holds only terms no section explains. An existing note on a term is linked, not repeated.
 4. **Write** with [notes.md](notes.md) from [topic.md](topic.md). Link the topic from `Learn/Learning map.md` and from the previous topic's `next`.
 5. **Cut** every line the reader would not miss (**Useful only** below), **check**, then **reply:** the bottom line, the 3 terms that matter most, the path of the note.

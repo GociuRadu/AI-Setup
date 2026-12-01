@@ -69,6 +69,8 @@ test('each broken study-note rule gives its own warning', () => {
     [swap('[[C2\\|second]]', '[[C2|second]]'), /needs \\\|/],
     [swap('one (2026)', 'one[^1]\n\n[^1]: [Source](https://example.com)'), /footnotes are not used/],
     [swap('2. Second.', '2. Second.\n\n> [!question]- Why?\n> Because.'), /no question callouts/],
+    [swap('2. Second.', '2. Second (Survey, 2025).'), /a citation in the text/],
+    [swap('2. Second.', '2. Second.\n\nSource: Guide.'), /a citation in the text/],
     [swap('## 2. Five terms carry it', '## Overview'), /heading "Overview" says nothing/],
     [swap('class a,b internal-link', 'class a,b internal-link\n  c[Ghost]\n  class c internal-link'), /"Ghost" is an internal-link to no note/],
     [swap('| [[C1]] | one', '| C1 | one'), /"C1" also needs a \[\[link\]\]/],

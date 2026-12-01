@@ -23,8 +23,12 @@ flowchart TD
 |---|---|
 | <part> | <plain words, at most 12> |
 
-## 2. <Daily use runs in this order>
-1. <step>: `<command>`
+## 2. <What you do as a developer, in order>
+1. <action you take, with the command or artefact>
+
+| Level | You do |
+|---|---|
+| <junior, mid or senior; only levels that differ> | <actions> |
 
 ## 3. <The default approach> is the default; <exception> when <condition>
 | Approach | Use when | Trade-off | Status |
