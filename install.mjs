@@ -22,14 +22,16 @@ export const REPO = drive(dirname(fileURLToPath(import.meta.url)));
 export const TOOLS = ['claude', 'copilot', 'kiro'];
 const TIERS = ['fast', 'balanced', 'deep'];
 const AGENT_TOOLS = {
-  claude: { read: ['Read'], search: ['Grep', 'Glob'], web: ['WebSearch', 'WebFetch'], edit: ['Edit', 'Write'], execute: ['Bash', 'PowerShell'] },
-  copilot: { read: ['read'], search: ['search'], web: ['web'], edit: ['edit'], execute: ['execute'] },
-  kiro: { read: ['read'], search: ['glob', 'grep'], web: ['web_search', 'web_fetch'], edit: ['write'], execute: ['shell'] },
+  claude: { read: ['Read'], search: ['Grep', 'Glob'], web: ['WebSearch', 'WebFetch'], execute: ['Bash', 'PowerShell'] },
+  copilot: { read: ['read'], search: ['search'], web: ['web'], execute: ['execute'] },
+  kiro: { read: ['read'], search: ['glob', 'grep'], web: ['web_search', 'web_fetch'], execute: ['shell'] },
 };
 const SKILL_DIR = { claude: '.claude/skills', copilot: '.github/skills', kiro: '.kiro/skills' };
 const SKIP = /(^|\/)(__pycache__|node_modules)(\/|$)|\.pyc$|\.test\.mjs$/;
 // the hook entry in ~/.claude/settings.json is ours when it runs this script
 const CLAUDE_HOOK = '.ai/hooks/claude/hook.mjs';
+// shortcut: the OLD_* clean-ups below (and OLD_KIRO_BLOCK, the old manifest keys) migrate the old setup; delete them after
+// the work laptop's second install of this one.
 // .claude/settings.local.json keys the old setup wrote: bypassPermissions and blanket allows would skip auto mode's checks
 const OLD_LOCAL_ALLOW = ['Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'WebSearch'];
 // the old vault .claude/ folder, removed on every device (Obsidian Sync does not carry dot folders)
@@ -217,7 +219,7 @@ export function mergeClaudeSettings(cur, { setup, work, enabled, managed, repo =
   if (!Object.keys(s.permissions).length) delete s.permissions;
   const pre = (s.hooks?.PreToolUse ?? []).filter((h) => !ours(h));
   if (enabled && setup.hooks.guard) {
-    const frag = JSON.parse(readText(join(repo, 'hooks/claude/settings.json')).replace('{{HOOK}}', hookPath));
+    const frag = JSON.parse(readText(join(repo, 'hooks/claude/settings.json')).replaceAll('{{HOOK}}', () => hookPath));
     pre.push(...frag.hooks.PreToolUse);
   }
   if (pre.length) s.hooks = { ...s.hooks, PreToolUse: pre };
@@ -284,8 +286,8 @@ export function vscodeKeys(setup, copilot = true) {
   return keys;
 }
 // JSON with comments (VS Code settings.json): comments and trailing commas become spaces, so the text parses as JSON and
-// every offset still points at the same place in the original
-export function blankJsonc(text) {
+// every offset still points at the same place in the original; commas = false keeps the trailing commas
+export function blankJsonc(text, commas = true) {
   const c = text.split('');
   const pass = (fn) => { for (let i = 0, str = false; i < c.length; i++) {
     if (str) { if (c[i] === '\\') i++; else if (c[i] === '"') str = false; continue; }
@@ -298,7 +300,7 @@ export function blankJsonc(text) {
     for (let j = i; j < stop; j++) if (c[j] !== '\n') c[j] = ' ';
     return stop - 1;
   });
-  pass((i) => { if (c[i] === ',') { let j = i + 1; while (/\s/.test(c[j] ?? '')) j++; if (c[j] === '}' || c[j] === ']') c[i] = ' '; } return i; });
+  if (commas) pass((i) => { if (c[i] === ',') { let j = i + 1; while (/\s/.test(c[j] ?? '')) j++; if (c[j] === '}' || c[j] === ']') c[i] = ' '; } return i; });
   return c.join('');
 }
 // the top-level keys of a JSON object text: where each key starts and where its value starts and ends
@@ -326,6 +328,7 @@ function topLevelKeys(b) {
 // (comments inside a value that changes are lost with that value)
 export function editJsonc(text, cur, next) {
   const b = blankJsonc(text);
+  const bc = blankJsonc(text, false); // a trailing comma after the last member is still seen
   const { spans, open } = topLevelKeys(b);
   const unit = /\n([ \t]+)"/.exec(text)?.[1] ?? '  ';
   const val = (v) => JSON.stringify(v, null, unit).replace(/\n/g, `\n${unit}`);
@@ -337,10 +340,10 @@ export function editJsonc(text, cur, next) {
     if (sp && k in next) edits.push([sp.valStart, sp.valEnd, ` ${val(next[k])}`]);
     else if (sp) {
       // the member and one comma: the one after it, else the one before it
-      const after = b.slice(sp.valEnd).search(/\S/) + sp.valEnd;
+      const after = bc.slice(sp.valEnd).search(/\S/) + sp.valEnd;
       const lineStart = b.lastIndexOf('\n', sp.keyStart - 1) + 1;
       const from = /^\s*$/.test(b.slice(lineStart, sp.keyStart)) ? lineStart : sp.keyStart;
-      if (b[after] === ',') edits.push([from, after + 1, '']);
+      if (bc[after] === ',') edits.push([from, after + 1, '']);
       else { const before = b.slice(0, sp.keyStart).trimEnd(); edits.push([before.endsWith(',') ? before.length - 1 : from, sp.valEnd, '']); }
     } else adds.push(`${unit}${JSON.stringify(k)}: ${val(next[k])}`);
   }
@@ -349,8 +352,10 @@ export function editJsonc(text, cur, next) {
     if (last) edits.push([last.valEnd, last.valEnd, `,\n${adds.join(',\n')}`]);
     else edits.push([open + 1, open + 1, `\n${adds.join(',\n')}\n`]);
   }
-  let out = text;
-  for (const [from, to, rep] of edits.sort((x, y) => y[0] - x[0])) out = out.slice(0, from) + rep + out.slice(to);
+  // two removals can share a comma: each stops where the next edit starts, so no character is cut twice
+  let out = text, limit = Infinity;
+  for (const [from, to, rep] of edits.sort((x, y) => y[0] - x[0])) { out = out.slice(0, from) + rep + out.slice(Math.min(to, limit)); limit = from; }
+  JSON.parse(blankJsonc(out)); // throws instead of writing a broken settings file
   return out;
 }
 
@@ -389,6 +394,8 @@ export function parseKiroRules(text) {
   const lines = text.replace(/\r\n/g, '\n').replace(OLD_KIRO_BLOCK, '').replace(/\n+$/, '').split('\n');
   // `rules:`, also `rules: []` and `rules: # note`
   const start = lines.findIndex((l) => /^rules:\s*(\[\s*\])?\s*(#.*)?$/.test(l));
+  // an inline list (rules: [{...}]) would get a second rules: key, which can make Kiro deny every call
+  if (start < 0 && lines.some((l) => /^rules:\s*\[/.test(l))) throw new Error('permissions.yaml holds an inline rules: [ ... ] list; write it as a "- " list, then run again');
   if (start < 0) return { head: lines.join('\n').replace(/\n+$/, ''), items: [], tail: '', indent: '  ' };
   const items = [];
   // a rule starts at the indent of the first `- ` (none is valid YAML too); deeper `- ` lines are list values inside a rule
@@ -494,7 +501,7 @@ export function install(opts = {}) {
   };
   // a device can turn a tool off in .ai-device.json: "tools": { "copilot": false } (the old setup's array form is ignored)
   const tools = TOOLS.filter((t) => setup.tools[t] && found[t] && !(isObj(device.tools) && device.tools[t] === false));
-  const clis = Object.fromEntries([['claude', 'claude'], ['gh', 'gh'], ['gitleaks', 'gitleaks'], ['playwright', 'playwright-cli']].map(([k, c]) => [k, detect(c)]));
+  const clis = Object.fromEntries([['claude', 'claude'], ['gitleaks', 'gitleaks'], ['playwright', 'playwright-cli']].map(([k, c]) => [k, detect(c)]));
   const projects = readdirSync(work, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && existsSync(join(work, e.name, 'code'))).map((e) => e.name).sort();
   setup.deviceModels = isObj(device.models) ? device.models : {};
 
@@ -584,9 +591,11 @@ export function install(opts = {}) {
   if (existsSync(join(work, '.vscode/mcp.json'))) {
     const cur = readJson(join(work, '.vscode/mcp.json'));
     if (cur) write(join(work, '.vscode/mcp.json'), json(mergeMcp(cur, { key: 'servers', servers: {}, remove: tools.includes('copilot') ? notOurs : dropMcp, entry: (d) => d })));
+    else warnings.push(`${join(work, '.vscode/mcp.json')} is not plain JSON: retired MCP servers not removed from it`);
   }
   const kiroMcp = join(home, '.kiro', 'settings', 'mcp.json');
   const kiroMcpCur = tools.includes('kiro') && existsSync(kiroMcp) ? readJson(kiroMcp) : null;
+  if (tools.includes('kiro') && existsSync(kiroMcp) && kiroMcpCur === null) warnings.push(`${kiroMcp} is not plain JSON: our MCP servers not removed from it`);
   if (kiroMcpCur) {
     const s = mergeMcp(kiroMcpCur, { key: 'mcpServers', servers: {}, remove: notOurs, entry: (d) => d });
     if (JSON.stringify(s) !== JSON.stringify(kiroMcpCur)) writeUser(kiroMcp, json(s, textOf(kiroMcp)));
@@ -702,7 +711,6 @@ export function install(opts = {}) {
     ...device, workRoot: work, ...(vault ? { vault } : {}), toolsFound: found, clis, projects,
     models: setup.deviceModels, mcpSynced: Object.keys(servers), manifest: next,
   };
-  if (!vault) delete nextDevice.vault;
   write(deviceFile, json(nextDevice));
 
   // gitleaks is required while the secret scan is on (its warning says so)

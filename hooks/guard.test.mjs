@@ -1,6 +1,6 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, symlinkSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,8 @@ const fwd = vault.replace(/\\/g, '/');
 const bash = fwd.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
 const link = join(mkdtempSync(join(tmpdir(), 'link-')), 'v');
 symlinkSync(vault, link, 'junction');
+// the link's folder first, so the junction goes before the vault it points to
+after(() => { for (const d of [join(link, '..'), dir, vroot, vault]) rmSync(d, { recursive: true, force: true }); });
 
 // a row: [expected, tool, args, root = dir, cwd = root]; expected is a decision, or a RegExp the reason must match
 const D = 'deny', A = 'ask', N = null;
@@ -45,7 +47,7 @@ const cases = [
     'sqlcmd -S update-db01 -Q "SELECT 1" -o into.txt', 'bcp "SELECT item_id FROM dbo.item" queryout out.csv -S dev-sql -c', 'mysql -f -e "SELECT 1"',
     'Invoke-Sqlcmd -ServerInstance $srv -Query "SELECT 1"', 'sqlcmd -S dev -Q "SELECT item_id FROM dbo.item" -o "C:/out/into.txt"', 'sqlcmd -Q "SET NOCOUNT ON; SELECT 1"',
     'sqlite3 db "PRAGMA table_info(t)"', "psql -c \"SELECT replace(name, 'a', 'b') FROM t\"", "sqlcmd -Q \"SELECT name FROM sys.tables WHERE name LIKE '%copy%'\"",
-    'grep -rn "INSERT INTO" src/', 'grep -i sqlcmd README.md', 'git commit -m "Create psql helper"'),
+    'grep -rn "INSERT INTO" src/', 'grep -i sqlcmd README.md', 'sls "DELETE FROM t" sqlcmd.md', 'egrep "DROP TABLE" psql.md', 'git commit -m "Create psql helper"'),
 
   // hard stops: force-push, Docker volumes, production compose files, release scripts, SSH, behind any prefix or wrapper
   ...sh(D, 'git push --force origin main', 'git push -f', 'git push origin +main', 'git push --force-with-lease', 'git push -uf origin main', 'git -C code push --force origin main',

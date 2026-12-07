@@ -44,10 +44,10 @@ The install skips tools the device lacks, deletes only files it wrote itself (li
 
 | You want to | Say | What happens |
 |---|---|---|
-| Decide something or research a question | "help me decide…", "research…", `/pplan` | One batch of questions in plain words, each with a recommended answer; `researcher`s look up the options in parallel; you get the options, a recommendation, why it wins and when the runner-up would win. The plan file is the decision record |
-| A second opinion | "second opinion", "debate", or any costly choice in `/pplan` | One `challenger` picks its own option before it sees yours, lists at most 3 failure cases; the main agent answers, the challenger concedes or holds once; what stays disputed comes to you with both sides |
+| Decide something or research a question | "help me decide…", "research…", `/pplan` | Questions in plain words with a recommended answer each, `researcher`s in parallel, then options and one recommendation; the plan file records the decision |
+| A second opinion | "second opinion", "debate", or any costly choice in `/pplan` | One `challenger`, one rebuttal round; what stays disputed comes to you with both sides |
 | Build | describe the task; `/pplan` first for 3+ files or a schema | Smallest complete change, a focused test, `tester` for long runs, `reviewer` on risky changes |
-| Understand while it works | nothing: always on | Each choice comes with why and the main alternative; a finished task ends with one **Learn:** line. "Explain simply" gets the problem in one sentence, a real example, why, the fix |
+| Understand while it works | nothing: always on ([rules/always.md](rules/always.md)) | Each choice comes with why and the main alternative; a finished task ends with one **Learn:** line; "explain simply" gets a plain, short answer |
 | Find a bug or review code | "why does X…", "review this", `/review` | Reproduce first, prove the cause, then fix with a test |
 | Continue in a new chat | `/handoff` | `context.md` is updated and you get a short brief to paste |
 
@@ -79,7 +79,7 @@ The main agent is the only one that writes. Helpers are read-only and run in the
 | `reviewer` | Fresh-eyes review of a risky change against its goal |
 | `challenger` | Second opinion on a costly choice, then one rebuttal round with the main agent |
 
-Model tiers ([setup.json](setup.json)): `tester` and `researcher` on `fast` (Haiku: running commands and finding sources need little judgment, and the main agent checks what they return), `reviewer` on `balanced` (Sonnet), `challenger` and the main agent on `deep` (Opus).
+Model tiers ([setup.json](setup.json)): `tester` and `researcher` on `fast` (Haiku), `reviewer` on `balanced` (Sonnet), `challenger` and the main agent on `deep` (Opus).
 
 ### Always-on rules
 
@@ -97,7 +97,7 @@ Model tiers ([setup.json](setup.json)): `tester` and `researcher` on `fast` (Hai
 | MCP | `mcp/atlassian.json` | `.mcp.json` | `.mcp.json` | `.kiro/settings/mcp.json` |
 | Secret scan | `hooks/git/hook.sh` | Git itself: global `core.hooksPath` → `work/.ai/hooks/git/` | same | same |
 
-All paths except `~/` are inside the work folder; the guard and the project templates are copied to `work/.ai/`, and `work/.ignore` keeps `AI-Setup/` and `.playwright-cli/` out of file searches. Outside it, the install changes only its own keys in 4 files:
+All paths except `~/` are inside the work folder; the guard and the project templates are copied to `work/.ai/`, and `work/.ignore` keeps `AI-Setup/` and `.playwright-cli/` out of file searches. Outside it, the install writes the Copilot guard file (`~/.copilot/hooks/guard.json`, its own), removes our MCP servers from `~/.kiro/settings/mcp.json` and keeps Kiro's per-workspace `permissions.yaml` valid; in 4 more files it changes only its own keys:
 
 | File | Keys |
 |---|---|
@@ -120,13 +120,13 @@ Everything is in [setup.json](setup.json). After a change, rerun `node install.m
 
 - **Models:** each helper names a tier; `models` maps the tier to a model ID per tool. A per-device model for one helper: see the `$comment` in `setup.json`.
 - **One device without a tool:** add `"tools": { "copilot": false }` to `work/.ai-device.json`; the next run removes that tool's files there only.
-- **Built-ins turned off** (`off`), because this setup replaces them: Claude auto memory, Claude's Concise output style, Claude's built-in agents and skills that duplicate ours (`claude-agents`, `claude-settings`: Explore, Plan, simplify, code-review…), claude.ai connectors and synced plugins, Copilot local memory, Copilot reading `.claude/` files, and the retired GitHub and Playwright MCP servers. Kiro's memory is off by default; Copilot's cloud memory is a GitHub account setting. Review the list after vendor updates.
+- **Built-ins turned off:** the `off` list in `setup.json` (built-in memories, agents, skills and MCP servers that duplicate ours). Kiro's memory is off by default; Copilot's cloud memory is a GitHub account setting. Review the list after vendor updates.
 
 ## Safety
 
 | Layer | What it does |
 |---|---|
-| Guard ([hooks/guard.mjs](hooks/guard.mjs)), all 3 tools | **Blocks** what an agent never needs: writing SQL, anything on PRODUCTION or staging, force-push, `docker compose down -v`, SSH, Hostinger changes, Atlassian `executeDestructive`, `.env` files, the `personal/` folder, encrypted `.mdenc` notes, a read of the whole vault (the agent retries on one folder, so you see no prompt), skipping Git hooks; and what you run yourself: publishing, data loaders, `az`, `kubectl`, `helm`, `terraform`, `gh` merges, repo deletes and releases. **Asks** only before what is rare and cannot be undone: Git that loses uncommitted work, deletes outside the workspace and the temp folder (the vault included) or of a whole project, the vault's `Personal/`, MCP tools that delete or send; in Kiro these are blocked instead, and you run them, because a Kiro allow rule can approve the ask without showing it. `git push` and HTTP calls run. If it fails, or its input is not JSON, it blocks. It catches accidents, it is not a sandbox: a bypass is fixed when an agent was seen using one. |
+| Guard ([hooks/guard.mjs](hooks/guard.mjs)), all 3 tools | **Blocks** hard stops (SQL writes, PRODUCTION, force-push, secret files, `personal/`, encrypted notes, skipping Git hooks), what you run yourself (publishing, loaders, cloud CLIs, `gh` merges and releases) and a read of the whole vault (the agent retries on one folder). **Asks** only before rare actions that cannot be undone (Git that loses uncommitted work, deletes outside the workspace, the vault's `Personal/`, MCP deletes and sends); Kiro blocks those too, because its allow rules can approve an ask unseen. A failure blocks. It catches accidents; it is not a sandbox. The full list is the code and its tests |
 | GitHub | Branch protection on `main` (a ruleset: block force pushes and deletion), set once per repo on github.com, so a push cannot rewrite or remove it whatever the guard misses |
 | Secret scan ([hooks/git/hook.sh](hooks/git/hook.sh)), every repo on the device | Refuses a commit whose staged changes hold a secret (gitleaks), then runs the repo's own hook; the guard blocks agents from skipping it (`--no-verify`, `commit -n`, `core.hooksPath`). A repo with its own `core.hooksPath` (husky, lefthook) runs only its own hooks, and `pre-commit install` (pre-commit.com) refuses while the global one is set. CI scans the whole history again |
 | Tool settings | Claude Code auto mode and deny rules; Copilot never-auto-approve rules (Copilot runs a call when a hook times out); Kiro deny rules |
@@ -155,15 +155,15 @@ node install.mjs      # apply the change, then start a new chat in each tool
 ```
 
 - **Rules for changing this repo** (new skill, new guard check): [AGENTS.md](AGENTS.md).
-- **Decisions and state:** [docs/ai/memory.md](docs/ai/memory.md), [docs/ai/context.md](docs/ai/context.md); the design record of the rebuild: [docs/ai/plans/2026-11-26-ai-setup-rebuild.md](docs/ai/plans/2026-11-26-ai-setup-rebuild.md); smoke test per tool: [docs/ai/smoke.md](docs/ai/smoke.md).
+- **Decisions and state:** [docs/ai/memory.md](docs/ai/memory.md), [docs/ai/context.md](docs/ai/context.md); the latest design: [docs/ai/plans/2026-12-07-setup-v2.md](docs/ai/plans/2026-12-07-setup-v2.md); smoke test per tool: [docs/ai/smoke.md](docs/ai/smoke.md).
 
-CI runs `node --test` on Windows and a gitleaks secret scan on every push ([.github/workflows/test.yml](.github/workflows/test.yml)).
+CI runs `node --test` on Windows and Linux (Node 24) and a gitleaks secret scan on every push ([.github/workflows/test.yml](.github/workflows/test.yml)).
 
 ## Credits
 
 - The reply rules in `rules/always.md` adapt [ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd) (MIT): next action first, numbered steps, state each turn, lists of 5 at most.
 - Batched grilling with open questions recomputed each round, and the handoff's "written at" line, adapt [mattpocock/skills](https://github.com/mattpocock/skills) (`grilling`, `handoff`), read 2026-12-07.
-- Code rules follow [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT); the version last compared is in `docs/ai/memory.md`.
+- Code rules follow [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT).
 - `skills/obsidian/bases*.md` and `canvas*.md`: [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills) `9c9560a` (MIT, Copyright (c) 2026 Steph Ango).
 - `skills/playwright/`: [microsoft/playwright-cli](https://github.com/microsoft/playwright-cli) `dc5f4d5` (Apache-2.0, see its LICENSE).
 - The decision Review column in the `memory.md` template is adapted from [chief-of-staff](https://github.com/alirezarezvani/claude-skills/tree/main/c-level-advisor/skills/chief-of-staff) (MIT).

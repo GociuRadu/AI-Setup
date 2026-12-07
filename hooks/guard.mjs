@@ -8,7 +8,8 @@
 // - run by the user only: data loaders, publishing, cloud CLIs, gh merges, repo deletes and releases;
 // - Git that skips the hooks and so the secret scan (--no-verify, commit -n, core.hooksPath);
 // - secret files (.env, local.env, ...) and the workspace's personal/ folder, by shell (redirects included) or file tools;
-// - encrypted .mdenc notes, by name, anywhere.
+// - encrypted .mdenc notes, by name, anywhere;
+// - a read of the whole Obsidian vault: the agent retries on one folder, so the user sees no prompt.
 // Ask, only what is rare and cannot be undone: Git that discards uncommitted work, deletes outside the workspace (the vault
 // included), of a whole project or of targets not known here, the vault's Personal folder, and MCP tools that delete,
 // trash or send. Everything else runs (git push, HTTP calls): an ask nobody reads protects nothing.
@@ -32,7 +33,7 @@ const writesSql = (text) => WRITE.test(text) || WRITE_STMT.test(text);
 // script input: -i/-f/-InputFile/--file (a .sql path), or a < redirect (any file)
 const FILES = /(?:\s-[if]\s*|\s-InputFile\s+|\s--file[=\s]+)("[^"]+\.sql"|'[^']+\.sql'|[^\s"']+\.sql)\b|<\s*("[^"]+"|'[^']+'|[^\s<>|&;]+)/gi;
 // commands that only mention text (a commit message, a search pattern) are not checked for SQL or hard stops
-const SEARCH = /^\s*(git|grep|rg|findstr|Select-String|echo|Write-Host|Write-Output|code)\b/i;
+const SEARCH = /^\s*(git|grep|egrep|rg|findstr|Select-String|sls|echo|Write-Host|Write-Output|code)\b/i;
 const HARD_STOPS = [
   // -f alone or in a short-flag cluster (-uf); --force-with-lease and +branch
   [/^\s*git\b[^|;&]*\spush\b.*(\s--force(-with-lease)?\b|\s-[a-z]*f[a-z]*\b|\s\+\S)/i, 'force-push'],
