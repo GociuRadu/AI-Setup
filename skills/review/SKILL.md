@@ -5,7 +5,7 @@ argument-hint: "[review | bug | analyze | debt] <files, folder, symptom or quest
 ---
 # Review
 
-Look at what exists, prove it, show it so it scans in seconds. Change nothing unless asked (a fix request in the same message counts).
+Look at what exists and prove each claim. Change nothing unless asked (a fix request in the same message counts).
 
 ## Pick the mode
 Named in the request, else from the words; unclear: `review`.
