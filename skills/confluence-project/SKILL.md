@@ -40,4 +40,4 @@ Answer with the page title and the section it comes from; say what the page does
 4. Smallest edit: node `edits` by `localId` (`replaceNode`, `insertNodeAfter`, `appendNodeToEnd`), the whole body only when most of the page changes. On the page server, copy every untouched node exactly (local IDs, `data-colwidth`, macro parameters, comment anchors). Apply the space rules; no body heading that repeats the title; keep the page width.
 5. Dry run: `dryRun: true`, or on the page server count the body you are about to send. The step 1 counts may change only where intended; anything else: stop and report.
 6. Send with a short `versionMessage` and any `snapshotToken`. `snapshot_stale` or a version conflict: re-read and reapply; never resend the old payload.
-7. Re-read and compare the counts. Report the **page title**, the **new version** and the sections changed; claim success only if the call succeeded and the re-read shows the change.
+7. Re-read and compare the counts. Report the page title, the new version and the sections changed; claim success only if the call succeeded and the re-read shows the change.

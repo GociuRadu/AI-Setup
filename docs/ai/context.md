@@ -5,8 +5,8 @@ Current state and open work, under 40 lines. Decisions: [memory.md](memory.md).
 ## Current state
 
 - Updated: 2026-12-08.
-- Git: `main` = `fd90b1d` (PR #17 merged `ci-linux`). Branch `setup-v2`: [setup v2 plan](plans/2026-12-07-setup-v2.md) (`debate` deleted, one challenger with a rebuttal round in `pplan`, teach-as-you-go rule, researcher on Haiku, whole-vault read blocked instead of asked, temp paths in the guard), then a cleanup of duplicates and old plans.
-- `node --test`: 46/46 pass on Windows (2026-12-08). `node install.mjs --check`: exit 0 after the install.
+- Git: `main` = `4e93d62` (PR #18 merged setup v2 and its cleanup; [plan](plans/2026-12-07-setup-v2.md)). Branch `setup-v2` has 2 more commits: reply rules (answer what was asked, Understanding, Writing without AI filler), tested with 6 agents on real prompts.
+- `node --test`: 46/46 pass; CI green on Windows, Linux and the secret scan for `65abbce` (2026-12-08). `node install.mjs --check`: exit 0.
 - CI results without `gh`: `https://api.github.com/repos/GociuRadu/AI-Setup/commits/<sha>/check-runs` (public repo); failing tests appear as annotations.
 - Home laptop: Claude Code and Kiro only (`.ai-device.json` `tools: { copilot: false }`).
 
@@ -14,8 +14,8 @@ Current state and open work, under 40 lines. Decisions: [memory.md](memory.md).
 
 | Item | Status | Next action |
 |---|---|---|
-| Merge `setup-v2` | pushed | open a PR `setup-v2` → `main` on GitHub |
-| Setup v2 checks | open | new chat in each tool: `/debate` is gone, `/pplan` says why and the runner-up; review the Haiku researcher after 3 `pplan` research rounds |
+| Merge the reply rules | pushed, CI green | open a PR `setup-v2` → `main` on GitHub |
+| Setup v2 checks | open | new chat in Claude Code and Kiro: `/debate` is gone, replies follow the new rules in a long real chat; review the Haiku researcher after 3 `pplan` research rounds |
 | Secret scan | home laptop on (gitleaks 8.30.1, fake token refused, clean commit passed, 2026-11-27); work laptop off | work laptop: `winget install --id Gitleaks.Gitleaks -e`, restart VS Code, `node AI-Setup/install.mjs` |
 | Guard redesign | built 2026-11-27, pushed | set GitHub branch protection on `main` (ruleset: block force pushes, restrict deletions) |
 | Smoke prompts | Claude Code 4/4, Kiro passes, Copilot partial | Claude Code: run step 5 (browser); Copilot: on the work laptop ([smoke.md](smoke.md)) |

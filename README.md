@@ -10,9 +10,7 @@ flowchart LR
   W --> K["Kiro"]
 ```
 
-- **One source:** edit this repo, never the generated files. Rerun the install after every `git pull`.
-- **One list:** [setup.json](setup.json) names every part, all on; set one to `false` and the next run removes it.
-- **Safe by default:** a guard runs before every tool call in all 3 tools; hard stops are blocked, and only a few rare actions that cannot be undone ask first.
+Edit this repo, never the generated files, and rerun the install after every `git pull`. [setup.json](setup.json) names every part; set one to `false` and the next run removes it. A guard runs before every tool call in all 3 tools: hard stops are blocked, and only a few rare actions that cannot be undone ask first.
 
 ## Contents
 
@@ -47,7 +45,7 @@ The install skips tools the device lacks, deletes only files it wrote itself (li
 | Decide something or research a question | "help me decide…", "research…", `/pplan` | Questions in plain words with a recommended answer each, `researcher`s in parallel, then options and one recommendation; the plan file records the decision |
 | A second opinion | "second opinion", "debate", or any costly choice in `/pplan` | One `challenger`, one rebuttal round; what stays disputed comes to you with both sides |
 | Build | describe the task; `/pplan` first for 3+ files or a schema | Smallest complete change, a focused test, `tester` for long runs, `reviewer` on risky changes |
-| Understand while it works | nothing: always on ([rules/always.md](rules/always.md)) | Each choice comes with why and the main alternative; a finished task ends with one **Learn:** line; "explain simply" gets a plain, short answer |
+| Understand everything it does | nothing: always on ([rules/always.md](rules/always.md)) | In plans, decisions, discussions and code: why for each choice and the main alternative; real decisions come to you as 2-3 options with a pick; what to check to trust a result; one **Learn:** line after a decision or task |
 | Find a bug or review code | "why does X…", "review this", `/review` | Reproduce first, prove the cause, then fix with a test |
 | Continue in a new chat | `/handoff` | `context.md` is updated and you get a short brief to paste |
 
@@ -83,7 +81,7 @@ Model tiers ([setup.json](setup.json)): `tester` and `researcher` on `fast` (Hai
 
 ### Always-on rules
 
-[rules/always.md](rules/always.md), loaded in every chat: replies (answer first, short, plain, teach as you go), honesty (claim only what was read or run), code (smallest complete change), project state, helpers and safety. SQL and Python rules load only for `.sql` and `.py` files.
+[rules/always.md](rules/always.md), loaded in every chat: replies (answer first, short, "what" gets results and "how" gets mechanics), understanding (why, options, you decide), writing (no AI filler phrases or shapes), honesty (claim only what was read or run), code (smallest complete change), project state, helpers and safety. SQL and Python rules load only for `.sql` and `.py` files.
 
 ## Where files go
 
@@ -163,6 +161,7 @@ CI runs `node --test` on Windows and Linux (Node 24) and a gitleaks secret scan 
 
 - The reply rules in `rules/always.md` adapt [ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd) (MIT): next action first, numbered steps, state each turn, lists of 5 at most.
 - Batched grilling with open questions recomputed each round, and the handoff's "written at" line, adapt [mattpocock/skills](https://github.com/mattpocock/skills) (`grilling`, `handoff`), read 2026-12-07.
+- The Writing rules draw on Wikipedia's [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing) and [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop); the Understanding rules on Anthropic's [AI assistance and coding skills](https://www.anthropic.com/research/AI-assistance-coding-skills) study (2026) and Claude Code's Learning output style.
 - Code rules follow [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT).
 - `skills/obsidian/bases*.md` and `canvas*.md`: [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills) `9c9560a` (MIT, Copyright (c) 2026 Steph Ango).
 - `skills/playwright/`: [microsoft/playwright-cli](https://github.com/microsoft/playwright-cli) `dc5f4d5` (Apache-2.0, see its LICENSE).
