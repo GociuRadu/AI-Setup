@@ -10,7 +10,7 @@ The vault is plain files. Obsidian Sync is its only second copy and its only und
 ## Every vault file
 1. **Find the vault:** `node <skill dir>/scripts/vault.mjs` prints the vault path, the notes (path and type) and the PDFs in `Books`. No vault: stop and tell the user to rerun the install, which records the vault path. Read the vault's `AGENTS.md` and the notes the change touches.
 2. **The user's words stay:** add and correct, don't rewrite or delete the user's text; `## In my own words` is the user's alone.
-3. **Links:** renaming or moving a note keeps every `[[link]]` to it working: search the vault for the old name and update the links in the same change.
+3. **Links:** renaming or moving a note keeps every `[[link]]` to it working: search each top-level folder except `Personal` for the old name (a search of the whole vault is blocked) and update the links in the same change.
 4. **Check:** `node <skill dir>/scripts/vault.mjs check "<note>"` until it prints `clean`; `check` alone checks every note, base and canvas. A rule that does not fit is named in the reply, never worked around.
 
 `<skill dir>` is the folder holding this file: `.claude/skills/obsidian`, `.github/skills/obsidian` or `.kiro/skills/obsidian` in the workspace.
