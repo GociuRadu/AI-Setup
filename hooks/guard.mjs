@@ -74,11 +74,12 @@ function vaultOf(root) {
 const MDENC = 'encrypted .mdenc notes are never opened by the agent';
 const isMdenc = (text) => String(text).split(/[\s,;<>()"'|=]+/).some((w) => /\.mdenc$/i.test(w));
 const PERSONAL = "this reads or touches the Obsidian vault's Personal folder";
-const WHOLE = "this reads the whole Obsidian vault, Personal folder included; name one folder, for example Learn, to skip the prompt";
+const WHOLE = "this reads the whole Obsidian vault, Personal folder included; search one folder, for example Learn, instead";
 // the real path, so a short Windows name or a link is seen; for a file that does not exist yet, that of its nearest folder
 const real = (p) => { try { return realpathSync.native(p); } catch { const up = dirname(p); return up === p ? p : join(real(up), basename(p)); } };
-// a path as the shell would see it: home folder, file:, \\?\, Git Bash drive
+// a path as the shell would see it: home folder, temp folder, file:, \\?\, Git Bash drive
 const plain = (path) => String(path).replace(/^(~|\$HOME|\$\{HOME\}|\$env:USERPROFILE|\$\{env:USERPROFILE\}|\$USERPROFILE|%USERPROFILE%)(?=[\\/]|$)/i, () => homedir())
+  .replace(/^(\$env:(TEMP|TMP)|\$\{env:(TEMP|TMP)\}|%(TEMP|TMP)%)(?=[\\/]|$)/i, () => tmpdir())
   .replace(/^file:\/+(?=[A-Za-z]:)/i, '').replace(/^[\\/]{2}[?.][\\/]/, '').replace(/^\/([A-Za-z])(?=\/|$)/, '$1:/');
 // 'personal' for the vault's Personal folder (or a wildcard that can climb into it);
 // 'whole' for the vault root or a wildcard in its first level; 'above' for a folder that holds the vault; 'in' for any
@@ -379,7 +380,7 @@ function deleteAsk(stage, cwd, root) {
     if (/^-(Filter|Include|Exclude)$/i.test(words[i])) { i++; continue; }
     if (!/^-/.test(words[i]) && !/^\/[a-z]$/i.test(words[i])) targets.push(words[i]);
   }
-  if (!targets.length || targets.some((t) => /[$%`{]/.test(t))) return 'deleting files whose path is set elsewhere requires approval';
+  if (!targets.length || targets.some((t) => /[$%`{]/.test(plain(t)))) return 'deleting files whose path is set elsewhere requires approval';
   return deleteTargetsAsk(targets, recursive(stage), cwd, root);
 }
 
@@ -454,6 +455,8 @@ export function decide(input, root = ROOT) {
   const deny = checkToolHardStop(toolName) ?? (typeof command === 'string' ? check(command, cwd, root) : null) ?? checkPaths(args, cwd, root, toolName);
   if (deny) return { decision: 'deny', reason: `Blocked: ${deny}. Give the user the command or query to run instead.` };
   const ask = checkAsk(command, args, cwd, root, toolName);
+  // a vault-wide read is blocked, not asked: the agent retries on one folder and the user sees no prompt
+  if (ask === WHOLE) return { decision: 'deny', reason: `Blocked: ${WHOLE}.` };
   return ask ? { decision: 'ask', reason: `Confirm: ${ask}.` } : { decision: null, reason: '' };
 }
 

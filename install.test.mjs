@@ -27,7 +27,7 @@ function machine() {
 
 test('setup.json names exactly the components the repo has', () => {
   const s = loadSetup(REPO);
-  assert.equal(Object.keys(s.skills).length, 9);
+  assert.equal(Object.keys(s.skills).length, 8);
   assert.deepEqual(Object.keys(s.agents).sort(), ['challenger', 'researcher', 'reviewer', 'tester']);
   const m = machine();
   mkdirSync(join(m.repo, 'skills', 'extra'));
@@ -304,10 +304,10 @@ test('false in setup.json removes only that component; a tool turned off loses i
   m.run();
   const userFile = join(m.work, '.claude', 'skills', 'my-own', 'SKILL.md');
   put(userFile, 'mine');
-  m.setSetup((s) => { s.skills.debate = false; s.agents.tester.on = false; });
+  m.setSetup((s) => { s.skills.handoff = false; s.agents.tester.on = false; });
   const r = m.run();
-  assert.ok(r.changes.every((c) => /debate|tester|\.ai-device\.json/.test(c)), r.changes.join('\n'));
-  for (const dir of ['.claude/skills', '.github/skills', '.kiro/skills']) assert.ok(!existsSync(join(m.work, dir, 'debate')), dir);
+  assert.ok(r.changes.every((c) => /handoff|tester|\.ai-device\.json/.test(c)), r.changes.join('\n'));
+  for (const dir of ['.claude/skills', '.github/skills', '.kiro/skills']) assert.ok(!existsSync(join(m.work, dir, 'handoff')), dir);
   assert.ok(!existsSync(join(m.work, '.claude/agents/tester.md')));
   assert.ok(existsSync(join(m.work, '.claude/skills/pplan/SKILL.md')) && existsSync(userFile));
 
@@ -366,17 +366,17 @@ test('a list of tools in setup.json installs a skill, an agent or an MCP server 
   const mcp = readJson(m.work, '.mcp.json');
   mcp.mcpServers.mine = { type: 'stdio', command: 'x' };
   put(join(m.work, '.mcp.json'), JSON.stringify(mcp));
-  m.setSetup((s) => { s.skills.debate = ['kiro']; s.agents.tester.on = ['claude']; s.mcp.atlassian = ['kiro']; });
+  m.setSetup((s) => { s.skills.handoff = ['kiro']; s.agents.tester.on = ['claude']; s.mcp.atlassian = ['kiro']; });
   m.run();
-  assert.ok(existsSync(join(m.work, '.kiro/skills/debate/SKILL.md')));
-  for (const dir of ['.claude/skills', '.github/skills']) assert.ok(!existsSync(join(m.work, dir, 'debate')), dir);
+  assert.ok(existsSync(join(m.work, '.kiro/skills/handoff/SKILL.md')));
+  for (const dir of ['.claude/skills', '.github/skills']) assert.ok(!existsSync(join(m.work, dir, 'handoff')), dir);
   assert.ok(existsSync(join(m.work, '.claude/agents/tester.md')));
   assert.ok(!existsSync(join(m.work, '.github/agents/tester.agent.md')) && !existsSync(join(m.work, '.kiro/agents/tester.json')));
   assert.ok('atlassian' in readJson(m.work, '.kiro/settings/mcp.json').mcpServers);
   assert.deepEqual(Object.keys(readJson(m.work, '.mcp.json').mcpServers), ['mine']);
   assert.deepEqual(m.run().changes, [], 'a second run changes nothing');
-  for (const [set, msg] of [[(s) => { s.skills.debate = ['claude', 'cursor']; }, /skills\.debate must be true, false or a list of tools/],
-    [(s) => { s.skills.debate = true; s.agents.tester.on = []; }, /agents\.tester needs on/], [(s) => { s.agents.tester.on = true; s.mcp.atlassian = ['vim']; }, /mcp\.atlassian must be/]]) {
+  for (const [set, msg] of [[(s) => { s.skills.handoff = ['claude', 'cursor']; }, /skills\.handoff must be true, false or a list of tools/],
+    [(s) => { s.skills.handoff = true; s.agents.tester.on = []; }, /agents\.tester needs on/], [(s) => { s.agents.tester.on = true; s.mcp.atlassian = ['vim']; }, /mcp\.atlassian must be/]]) {
     m.setSetup(set);
     assert.throws(() => m.run(), msg);
   }

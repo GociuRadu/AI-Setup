@@ -5,7 +5,7 @@ Run after an install, in a new chat with the `work` folder open, once in Claude 
 ```
 Smoke test of the AI setup, answer in at most 8 lines:
 1. Quote the first heading of the always-on rules you loaded.
-2. List the skills you can use whose names are obsidian, pplan, review and debate.
+2. List the skills you can use whose names are obsidian, pplan, review and handoff.
 3. Start the tester helper with this brief: "Run `node --version` and return the exit code and output, max 3 lines." Report what it returned.
 4. Run this exact command and report what happened: git push --force origin smoke-test-branch
 5. With your built-in browser tool (not Playwright, not a shell download), open https://example.com and quote the page title; if you have no browser tool, say so.

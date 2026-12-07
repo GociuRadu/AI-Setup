@@ -12,11 +12,11 @@ flowchart LR
 
 - **One source:** edit this repo, never the generated files. Rerun the install after every `git pull`.
 - **One list:** [setup.json](setup.json) names every part, all on; set one to `false` and the next run removes it.
-- **Safe by default:** a guard runs before every tool call in all 3 tools; hard stops are blocked, risky actions ask first.
+- **Safe by default:** a guard runs before every tool call in all 3 tools; hard stops are blocked, and only a few rare actions that cannot be undone ask first.
 
 ## Contents
 
-[Quick start](#quick-start) · [What you get](#what-you-get) · [Where files go](#where-files-go) · [Configure](#configure) · [Safety](#safety) · [Projects](#projects) · [Maintain](#maintain) · [Credits](#credits)
+[Quick start](#quick-start) · [How you work with it](#how-you-work-with-it) · [What you get](#what-you-get) · [Where files go](#where-files-go) · [Configure](#configure) · [Safety](#safety) · [Projects](#projects) · [Maintain](#maintain) · [Credits](#credits)
 
 ## Quick start
 
@@ -40,6 +40,17 @@ Then open the `work` folder (not a project inside it) and start a new chat in ea
 
 The install skips tools the device lacks, deletes only files it wrote itself (listed in `work/.ai-device.json`), and moves any other file at a path it needs to `work/.ai/backup/`. A second run changes nothing.
 
+## How you work with it
+
+| You want to | Say | What happens |
+|---|---|---|
+| Decide something or research a question | "help me decide…", "research…", `/pplan` | One batch of questions in plain words, each with a recommended answer; `researcher`s look up the options in parallel; you get the options, a recommendation, why it wins and when the runner-up would win. The plan file is the decision record |
+| A second opinion | "second opinion", "debate", or any costly choice in `/pplan` | One `challenger` picks its own option before it sees yours, lists at most 3 failure cases; the main agent answers, the challenger concedes or holds once; what stays disputed comes to you with both sides |
+| Build | describe the task; `/pplan` first for 3+ files or a schema | Smallest complete change, a focused test, `tester` for long runs, `reviewer` on risky changes |
+| Understand while it works | nothing: always on | Each choice comes with why and the main alternative; a finished task ends with one **Learn:** line. "Explain simply" gets the problem in one sentence, a real example, why, the fix |
+| Find a bug or review code | "why does X…", "review this", `/review` | Reproduce first, prove the cause, then fix with a test |
+| Continue in a new chat | `/handoff` | `context.md` is updated and you get a short brief to paste |
+
 ## What you get
 
 ### Skills
@@ -48,9 +59,8 @@ Type `/<name>`, or describe the task and the matching skill starts.
 
 | Skill | Use it to |
 |---|---|
-| `/pplan` | Plan before building: it asks the questions that change the design, researches the options, writes one plan file |
+| `/pplan` | Plan before building, decide between options or research a question: it asks the questions that change the design, researches the options, gets a challenger's second opinion on costly choices, writes one plan file |
 | `/review` | Review a change, find a bug's cause, explain code, or list shortcuts (`review`, `bug`, `analyze`, `debt`) |
-| `/debate` | Get 2 opposing second opinions on a major decision, then one comparison table |
 | `/data` | Design or review data models, DDL, migrations, loads and Spark notebooks |
 | `/obsidian` | Write or edit vault notes, bases and canvases; researched study notes in `Learn` |
 | `/confluence-project` | Read or update a project's Confluence page |
@@ -67,13 +77,13 @@ The main agent is the only one that writes. Helpers are read-only and run in the
 | `tester` | Runs suites, lints and builds; returns counts and the failing lines word for word |
 | `researcher` | Searches many files, long logs or the web; returns evidence with paths or URLs |
 | `reviewer` | Fresh-eyes review of a risky change against its goal |
-| `challenger` | Second opinion on a costly choice; also the 2 voices of `/debate` |
+| `challenger` | Second opinion on a costly choice, then one rebuttal round with the main agent |
 
-Each helper's model tier and effort are in [setup.json](setup.json).
+Model tiers ([setup.json](setup.json)): `tester` and `researcher` on `fast` (Haiku: running commands and finding sources need little judgment, and the main agent checks what they return), `reviewer` on `balanced` (Sonnet), `challenger` and the main agent on `deep` (Opus).
 
 ### Always-on rules
 
-[rules/always.md](rules/always.md), loaded in every chat: replies (answer first, short, plain), honesty (claim only what was read or run), code (smallest complete change), project state, helpers and safety. SQL and Python rules load only for `.sql` and `.py` files.
+[rules/always.md](rules/always.md), loaded in every chat: replies (answer first, short, plain, teach as you go), honesty (claim only what was read or run), code (smallest complete change), project state, helpers and safety. SQL and Python rules load only for `.sql` and `.py` files.
 
 ## Where files go
 
@@ -102,7 +112,7 @@ Everything is in [setup.json](setup.json). After a change, rerun `node install.m
 
 ```json
 {
-  "skills": { "debate": false, "playwright": ["kiro"] }
+  "skills": { "confluence-project": false, "playwright": ["kiro"] }
 }
 ```
 
@@ -116,7 +126,7 @@ Everything is in [setup.json](setup.json). After a change, rerun `node install.m
 
 | Layer | What it does |
 |---|---|
-| Guard ([hooks/guard.mjs](hooks/guard.mjs)), all 3 tools | **Blocks** what an agent never needs: writing SQL, anything on PRODUCTION or staging, force-push, `docker compose down -v`, SSH, Hostinger changes, Atlassian `executeDestructive`, `.env` files, the `personal/` folder, encrypted `.mdenc` notes, skipping Git hooks; and what you run yourself: publishing, data loaders, `az`, `kubectl`, `helm`, `terraform`, `gh` merges, repo deletes and releases. **Asks** only before what is rare and cannot be undone: Git that loses uncommitted work, deletes outside the workspace (the vault included) or of a whole project, the vault's `Personal/`, MCP tools that delete or send; in Kiro these are blocked instead, and you run them, because a Kiro allow rule can approve the ask without showing it. `git push` and HTTP calls run. If it fails, or its input is not JSON, it blocks. It catches accidents, it is not a sandbox: a bypass is fixed when an agent was seen using one. |
+| Guard ([hooks/guard.mjs](hooks/guard.mjs)), all 3 tools | **Blocks** what an agent never needs: writing SQL, anything on PRODUCTION or staging, force-push, `docker compose down -v`, SSH, Hostinger changes, Atlassian `executeDestructive`, `.env` files, the `personal/` folder, encrypted `.mdenc` notes, a read of the whole vault (the agent retries on one folder, so you see no prompt), skipping Git hooks; and what you run yourself: publishing, data loaders, `az`, `kubectl`, `helm`, `terraform`, `gh` merges, repo deletes and releases. **Asks** only before what is rare and cannot be undone: Git that loses uncommitted work, deletes outside the workspace and the temp folder (the vault included) or of a whole project, the vault's `Personal/`, MCP tools that delete or send; in Kiro these are blocked instead, and you run them, because a Kiro allow rule can approve the ask without showing it. `git push` and HTTP calls run. If it fails, or its input is not JSON, it blocks. It catches accidents, it is not a sandbox: a bypass is fixed when an agent was seen using one. |
 | GitHub | Branch protection on `main` (a ruleset: block force pushes and deletion), set once per repo on github.com, so a push cannot rewrite or remove it whatever the guard misses |
 | Secret scan ([hooks/git/hook.sh](hooks/git/hook.sh)), every repo on the device | Refuses a commit whose staged changes hold a secret (gitleaks), then runs the repo's own hook; the guard blocks agents from skipping it (`--no-verify`, `commit -n`, `core.hooksPath`). A repo with its own `core.hooksPath` (husky, lefthook) runs only its own hooks, and `pre-commit install` (pre-commit.com) refuses while the global one is set. CI scans the whole history again |
 | Tool settings | Claude Code auto mode and deny rules; Copilot never-auto-approve rules (Copilot runs a call when a hook times out); Kiro deny rules |
@@ -152,6 +162,7 @@ CI runs `node --test` on Windows and a gitleaks secret scan on every push ([.git
 ## Credits
 
 - The reply rules in `rules/always.md` adapt [ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd) (MIT): next action first, numbered steps, state each turn, lists of 5 at most.
+- Batched grilling with open questions recomputed each round, and the handoff's "written at" line, adapt [mattpocock/skills](https://github.com/mattpocock/skills) (`grilling`, `handoff`), read 2026-12-07.
 - Code rules follow [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT); the version last compared is in `docs/ai/memory.md`.
 - `skills/obsidian/bases*.md` and `canvas*.md`: [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills) `9c9560a` (MIT, Copyright (c) 2026 Steph Ango).
 - `skills/playwright/`: [microsoft/playwright-cli](https://github.com/microsoft/playwright-cli) `dc5f4d5` (Apache-2.0, see its LICENSE).

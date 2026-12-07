@@ -125,7 +125,7 @@ const cases = [
     '& git checkout -b x', 'git switch main', 'git stash', 'git stash pop', 'git fetch', 'git pull --ff-only', 'git merge feature/x', 'git branch -d x', 'git restore --staged a.py',
     'git config user.name', 'git config --get user.email', 'git worktree add .worktrees/x -b x', 'git commit --amend --no-edit', 'git rebase main', 'git branch -D x', 'git tag -d v1',
     'git config --global user.name x', 'Remove-Item foo', 'rm src/old.py', 'Remove-Item .tmp\\scratch -Recurse -Force', 'rm -rf Shop/code/dist', 'rm .tmp/*', 'bash -c "rm foo"',
-    `Remove-Item -Recurse -Force "${join(tmpdir(), 'guard-scratch')}"`, 'cmd /c del a.txt', 'gh pr view 12', 'gh pr list', 'gh run view 99 --log', 'gh api repos/o/r/pulls', 'gh auth status',
+    `Remove-Item -Recurse -Force "${join(tmpdir(), 'guard-scratch')}"`, 'Remove-Item -Recurse -Force "$env:TEMP\\guard-scratch"', 'rm -rf %TMP%\\guard-scratch', 'cmd /c del a.txt', 'gh pr view 12', 'gh pr list', 'gh run view 99 --log', 'gh api repos/o/r/pulls', 'gh auth status',
     'gh pr create', 'gh issue comment 3 -b ok', 'gh api -X POST repos/o/r/issues', 'curl https://x', 'curl -fsSL https://x -o a.json', 'Invoke-RestMethod https://x', 'iwr -Method Get https://x',
     'curl -X POST http://localhost:8000/api/items -d @a.json', 'Invoke-RestMethod -Method Post http://127.0.0.1:5000/x', 'docker run --rm alpine echo ok', 'echo "git push -f"',
     'grep "git push -f" x', 'git -P log -n 5', 'GIT_TRACE=1 git status', 'env NODE_ENV=test node --test', 'git push-helper', 'python -c "print(\'hello\')"',
@@ -135,8 +135,9 @@ const cases = [
     'mcp_atlassian-mcp_executeRead', 'mcp_github_pull_request_read', 'mcp_hostinger_list_sites', 'mcp__hostinger-dns__getRecords',
     'mcp__claude_ai_Gmail__create_draft', 'mcp__claude_ai_Gmail__search_threads'].map((t) => [N, t, {}]),
 
-  // the Obsidian vault: Personal and whole-vault reads ask, the rest is open; no vault set, nothing is special
+  // the Obsidian vault: Personal asks, a whole-vault read is blocked (retry on one folder), the rest is open; no vault set, nothing is special
   ...inVault([
+    ...on(D, 'Grep', { pattern: 'x', path: vault }), ...sh(D, `grep -rn x ${fwd}`),
     ...on(M, 'Read', { file_path: `${fwd}/Inbox/keys.mdenc` }, { file_path: `${vault}\\Inbox\\keys.mdenc` }), ...sh(M, `cat "${fwd}/Personal/a.mdenc"`, `cp ${fwd}/Inbox/keys.mdenc .`),
     ...[`${fwd}/Personal/a.md`, `${fwd}/personal/a.md`, ...win([`${vault}\\Personal\\a.md`]),`${fwd}/Learn/../Personal/a.md`, `${fwd}/Personal./a.md`, `${fwd}/Personal /a.md`, `${fwd}/Personal`]
       .flatMap((p) => [[P, 'Read', { file_path: p }], [P, 'view', { path: p }], [P, 'Bash', { command: `cat "${p}"` }]]),
