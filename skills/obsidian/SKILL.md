@@ -31,11 +31,13 @@ Turn one stage or topic into **one** note, `Learn/<Topic>.md`, read top to botto
    - **Standard:** how the body of knowledge and the standards define the topic; its inputs, outputs, roles and named techniques.
    - **Practice:** what teams use today, what grows or fades (surveys, Technology Radar), with year and sample.
    - **Market:** what job ads, `roadmap.sh` and interview guides ask at junior-to-mid level, and what a developer does in this stage, step by step, by level.
+   - **Books:** a PDF in `Books` that covers the topic is read for those chapters (`pdftotext -f N -l M`); its pages back the facts and are linked from folded callouts.
 
    Open a source yourself before its fact goes into the note; popularity needs a source at most 2 years old; sources that disagree are both shown. Not opened: leave it out. The note states the fact, not who said it: no `Source:` lines, standard or survey names, quotes from standards or usage percentages in the text; a year only in the approach table's Status column.
 3. **Order:** sections in learning order; each term explained where first used; the glossary holds only terms no section explains. An existing note on a term is linked, not repeated.
-4. **Write** with [notes.md](notes.md) from [topic.md](topic.md). Link the topic from `Learn/Learning map.md` and from the previous topic's `next`.
+4. **Write** with [notes.md](notes.md) from [topic.md](topic.md). Link the topic from `Learn/Learning map.md` and from the previous topic's `next`. A topic with choices gets the parts that fit it, unasked: an "Ask | Leans to" table of the questions that decide, a comparison of the options (gains, pays, pick when), a "problem → fix" table.
 5. **Cut** every line the reader would not miss (**Useful only** below), **check**, then **reply:** the bottom line, the 3 terms that matter most, the path of the note.
+6. **Review** a module (2+ notes): 2 `reviewer`s in parallel, one for wrong facts, repeats across notes and cuts, one for facts against the books in `Books` with pages to link; apply what holds, then **check**.
 
 **Same topic again:** edit in place and set `updated`.
 
@@ -45,4 +47,4 @@ Turn one stage or topic into **one** note, `Learn/<Topic>.md`, read top to botto
 - **Examples:** only where a table or command alone does not make the point.
 - **Useful only:** every line is something the reader will do, say or be asked. Cut a point said twice, links forced to unrelated topics, an example or trade-off that says nothing, options few teams use, history and trivia.
 - **Industry terms:** the exact words of meetings, job ads and interviews, each explained once in plain words. Status words (`standard`, `common`, `growing`, `niche`, `legacy`) only in an approach table, with a year.
-- **Subject only:** what interviews ask is covered as content (a comparison table, a command), never as a question list; nothing on how or when to study (no re-test schedules, no study methods).
+- **Subject only:** what interviews ask is covered as content (a comparison table, a command), never as a quiz; nothing on how or when to study (no re-test schedules, no study methods).
