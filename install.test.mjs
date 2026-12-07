@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, cpSync, readdirSync, symlinkSync, rmSync, realpathSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,10 +11,14 @@ const read = (...p) => readFileSync(join(...p), 'utf8');
 const readJson = (...p) => JSON.parse(read(...p));
 const put = (file, text) => { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, text); };
 
+const roots = [];
+after(() => { for (const r of roots) rmSync(r, { recursive: true, force: true }); });
+
 // a copy of this repo (so setup.json can change) and a fake machine: home, VS Code user folder, vault, work folder
 function machine() {
   // the real spelling: install.mjs reports paths as they are on disk, and a temp folder can be an 8.3 short name (RUNNER~1)
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ai-setup-')));
+  roots.push(root);
   const repo = join(root, 'repo');
   cpSync(REPO, repo, { recursive: true, filter: (src) => !/[\\/](\.git|node_modules)([\\/]|$)/.test(src) });
   const home = join(root, 'home'), vscodeUser = join(root, 'Code', 'User'), vault = join(root, 'vault'), work = join(root, 'work');
@@ -27,7 +31,7 @@ function machine() {
 
 test('setup.json names exactly the components the repo has', () => {
   const s = loadSetup(REPO);
-  assert.equal(Object.keys(s.skills).length, 9);
+  assert.equal(Object.keys(s.skills).length, 8);
   assert.deepEqual(Object.keys(s.agents).sort(), ['challenger', 'researcher', 'reviewer', 'tester']);
   const m = machine();
   mkdirSync(join(m.repo, 'skills', 'extra'));
@@ -242,6 +246,10 @@ test('VS Code settings with comments are merged in place: comments stay, a secon
   // VS Code still hosts Claude Code, so its GitHub MCP server stays off while GitHub is retired
   assert.deepEqual(Object.keys(JSON.parse(blankJsonc(off))).sort(), ['editor.fontSize', 'github.copilot.chat.githubMcpServer.enabled', 'workbench.colorTheme']);
   assert.equal(editJsonc('{}', {}, { a: 1 }), '{\n  "a": 1\n}');
+  // removing the last 2 keys together keeps the closing brace
+  for (const text of ['{"x":1,"a":2,"b":3}', '{"x":1,"a":2,"b":3,}', '{\n  "x": 1,\n  // mine\n  "a": 2,\n  "b": 3\n}\n']) {
+    assert.deepEqual(JSON.parse(blankJsonc(editJsonc(text, { x: 1, a: 2, b: 3 }, { x: 1 }))), { x: 1 }, text);
+  }
 });
 
 test('the secret scan: the global core.hooksPath is set with gitleaks found, kept off a user\'s own, and refuses a commit holding a secret', () => {
@@ -304,10 +312,10 @@ test('false in setup.json removes only that component; a tool turned off loses i
   m.run();
   const userFile = join(m.work, '.claude', 'skills', 'my-own', 'SKILL.md');
   put(userFile, 'mine');
-  m.setSetup((s) => { s.skills.debate = false; s.agents.tester.on = false; });
+  m.setSetup((s) => { s.skills.handoff = false; s.agents.tester.on = false; });
   const r = m.run();
-  assert.ok(r.changes.every((c) => /debate|tester|\.ai-device\.json/.test(c)), r.changes.join('\n'));
-  for (const dir of ['.claude/skills', '.github/skills', '.kiro/skills']) assert.ok(!existsSync(join(m.work, dir, 'debate')), dir);
+  assert.ok(r.changes.every((c) => /handoff|tester|\.ai-device\.json/.test(c)), r.changes.join('\n'));
+  for (const dir of ['.claude/skills', '.github/skills', '.kiro/skills']) assert.ok(!existsSync(join(m.work, dir, 'handoff')), dir);
   assert.ok(!existsSync(join(m.work, '.claude/agents/tester.md')));
   assert.ok(existsSync(join(m.work, '.claude/skills/pplan/SKILL.md')) && existsSync(userFile));
 
@@ -366,17 +374,17 @@ test('a list of tools in setup.json installs a skill, an agent or an MCP server 
   const mcp = readJson(m.work, '.mcp.json');
   mcp.mcpServers.mine = { type: 'stdio', command: 'x' };
   put(join(m.work, '.mcp.json'), JSON.stringify(mcp));
-  m.setSetup((s) => { s.skills.debate = ['kiro']; s.agents.tester.on = ['claude']; s.mcp.atlassian = ['kiro']; });
+  m.setSetup((s) => { s.skills.handoff = ['kiro']; s.agents.tester.on = ['claude']; s.mcp.atlassian = ['kiro']; });
   m.run();
-  assert.ok(existsSync(join(m.work, '.kiro/skills/debate/SKILL.md')));
-  for (const dir of ['.claude/skills', '.github/skills']) assert.ok(!existsSync(join(m.work, dir, 'debate')), dir);
+  assert.ok(existsSync(join(m.work, '.kiro/skills/handoff/SKILL.md')));
+  for (const dir of ['.claude/skills', '.github/skills']) assert.ok(!existsSync(join(m.work, dir, 'handoff')), dir);
   assert.ok(existsSync(join(m.work, '.claude/agents/tester.md')));
   assert.ok(!existsSync(join(m.work, '.github/agents/tester.agent.md')) && !existsSync(join(m.work, '.kiro/agents/tester.json')));
   assert.ok('atlassian' in readJson(m.work, '.kiro/settings/mcp.json').mcpServers);
   assert.deepEqual(Object.keys(readJson(m.work, '.mcp.json').mcpServers), ['mine']);
   assert.deepEqual(m.run().changes, [], 'a second run changes nothing');
-  for (const [set, msg] of [[(s) => { s.skills.debate = ['claude', 'cursor']; }, /skills\.debate must be true, false or a list of tools/],
-    [(s) => { s.skills.debate = true; s.agents.tester.on = []; }, /agents\.tester needs on/], [(s) => { s.agents.tester.on = true; s.mcp.atlassian = ['vim']; }, /mcp\.atlassian must be/]]) {
+  for (const [set, msg] of [[(s) => { s.skills.handoff = ['claude', 'cursor']; }, /skills\.handoff must be true, false or a list of tools/],
+    [(s) => { s.skills.handoff = true; s.agents.tester.on = []; }, /agents\.tester needs on/], [(s) => { s.agents.tester.on = true; s.mcp.atlassian = ['vim']; }, /mcp\.atlassian must be/]]) {
     m.setSetup(set);
     assert.throws(() => m.run(), msg);
   }
@@ -404,6 +412,18 @@ test('Kiro files in any valid shape come out as valid YAML with one rules list',
   // nothing left: an empty list, never a bare `rules:` (null), which makes Kiro deny every call
   assert.equal(merge('rules:\n', []), 'rules: []\n');
   assert.equal(merge('rules:\n  # >>> generated by node _ai/sync.mjs; x\n  - {"capability":"all","effect":"allow"}\n  # <<< generated by node _ai/sync.mjs\n', []), 'rules: []\n');
+  // an inline list is refused instead of getting a second rules: key
+  assert.throws(() => merge('rules: [{"capability":"shell","effect":"allow"}]\n'), /inline rules/);
+});
+
+test('a vault that fails the check this run keeps the saved one', () => {
+  const m = machine();
+  m.run();
+  const saved = readJson(m.work, '.ai-device.json').vault;
+  assert.ok(saved);
+  m.run({ vault: join(m.root, 'typo') });
+  assert.equal(readJson(m.work, '.ai-device.json').vault, saved);
+  assert.ok(m.logs.some((l) => /typo has no \.obsidian folder/.test(l)));
 });
 
 test('Claude settings with comments and broken VS Code settings are left alone, and a dry run writes nothing', () => {

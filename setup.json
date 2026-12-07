@@ -8,14 +8,13 @@
     "pplan": true,
     "review": true,
     "confluence-project": true,
-    "debate": true,
     "handoff": true,
     "improve": true,
     "playwright": ["kiro"]
   },
   "agents": {
     "tester": { "on": true, "tier": "fast", "effort": "medium" },
-    "researcher": { "on": true, "tier": "balanced", "effort": "medium" },
+    "researcher": { "on": true, "tier": "fast", "effort": "medium" },
     "reviewer": { "on": true, "tier": "balanced", "effort": "high" },
     "challenger": { "on": true, "tier": "deep", "effort": "high" }
   },

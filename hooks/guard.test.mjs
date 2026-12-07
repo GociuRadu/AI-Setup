@@ -1,6 +1,6 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, symlinkSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,8 @@ const fwd = vault.replace(/\\/g, '/');
 const bash = fwd.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
 const link = join(mkdtempSync(join(tmpdir(), 'link-')), 'v');
 symlinkSync(vault, link, 'junction');
+// the link's folder first, so the junction goes before the vault it points to
+after(() => { for (const d of [join(link, '..'), dir, vroot, vault]) rmSync(d, { recursive: true, force: true }); });
 
 // a row: [expected, tool, args, root = dir, cwd = root]; expected is a decision, or a RegExp the reason must match
 const D = 'deny', A = 'ask', N = null;
@@ -45,7 +47,7 @@ const cases = [
     'sqlcmd -S update-db01 -Q "SELECT 1" -o into.txt', 'bcp "SELECT item_id FROM dbo.item" queryout out.csv -S dev-sql -c', 'mysql -f -e "SELECT 1"',
     'Invoke-Sqlcmd -ServerInstance $srv -Query "SELECT 1"', 'sqlcmd -S dev -Q "SELECT item_id FROM dbo.item" -o "C:/out/into.txt"', 'sqlcmd -Q "SET NOCOUNT ON; SELECT 1"',
     'sqlite3 db "PRAGMA table_info(t)"', "psql -c \"SELECT replace(name, 'a', 'b') FROM t\"", "sqlcmd -Q \"SELECT name FROM sys.tables WHERE name LIKE '%copy%'\"",
-    'grep -rn "INSERT INTO" src/', 'grep -i sqlcmd README.md', 'git commit -m "Create psql helper"'),
+    'grep -rn "INSERT INTO" src/', 'grep -i sqlcmd README.md', 'sls "DELETE FROM t" sqlcmd.md', 'egrep "DROP TABLE" psql.md', 'git commit -m "Create psql helper"'),
 
   // hard stops: force-push, Docker volumes, production compose files, release scripts, SSH, behind any prefix or wrapper
   ...sh(D, 'git push --force origin main', 'git push -f', 'git push origin +main', 'git push --force-with-lease', 'git push -uf origin main', 'git -C code push --force origin main',
@@ -130,13 +132,16 @@ const cases = [
     'curl -X POST http://localhost:8000/api/items -d @a.json', 'Invoke-RestMethod -Method Post http://127.0.0.1:5000/x', 'docker run --rm alpine echo ok', 'echo "git push -f"',
     'grep "git push -f" x', 'git -P log -n 5', 'GIT_TRACE=1 git status', 'env NODE_ENV=test node --test', 'git push-helper', 'python -c "print(\'hello\')"',
     "node -e \"console.log(require('os').platform())\"", 'git -c core.pager=cat log -n 3'),
+  // the Windows temp folder by its variable (on Linux and macOS, \ makes these one file name under /)
+  ...win(sh(N, 'Remove-Item -Recurse -Force "$env:TEMP\\guard-scratch"', 'rm -rf %TMP%\\guard-scratch')),
   ...['', 'read_file', 'mcp_atlassian-mcp_createConfluencePage', 'mcp__atlassian__editJiraIssue', 'mcp_mlflow_mcp_set_trace_tag', 'mcp_some_server_execute_action',
     'mcp_atlassian-mcp_getConfluencePage', 'mcp_atlassian-mcp_search', 'mcp_atlassian-mcp_atlassianUserInfo', 'mcp_mlflow_mcp_describe_run', 'mcp_atlassian-mcp_listJiraIssueComments',
     'mcp_atlassian-mcp_executeRead', 'mcp_github_pull_request_read', 'mcp_hostinger_list_sites', 'mcp__hostinger-dns__getRecords',
     'mcp__claude_ai_Gmail__create_draft', 'mcp__claude_ai_Gmail__search_threads'].map((t) => [N, t, {}]),
 
-  // the Obsidian vault: Personal and whole-vault reads ask, the rest is open; no vault set, nothing is special
+  // the Obsidian vault: Personal asks, a whole-vault read is blocked (retry on one folder), the rest is open; no vault set, nothing is special
   ...inVault([
+    ...on(D, 'Grep', { pattern: 'x', path: vault }), ...sh(D, `grep -rn x ${fwd}`),
     ...on(M, 'Read', { file_path: `${fwd}/Inbox/keys.mdenc` }, { file_path: `${vault}\\Inbox\\keys.mdenc` }), ...sh(M, `cat "${fwd}/Personal/a.mdenc"`, `cp ${fwd}/Inbox/keys.mdenc .`),
     ...[`${fwd}/Personal/a.md`, `${fwd}/personal/a.md`, ...win([`${vault}\\Personal\\a.md`]),`${fwd}/Learn/../Personal/a.md`, `${fwd}/Personal./a.md`, `${fwd}/Personal /a.md`, `${fwd}/Personal`]
       .flatMap((p) => [[P, 'Read', { file_path: p }], [P, 'view', { path: p }], [P, 'Bash', { command: `cat "${p}"` }]]),

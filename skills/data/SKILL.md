@@ -73,4 +73,4 @@ Read only the rows that match, one file at a time, at most three before the firs
 
 ## Done when
 
-Choices and artifact paths are recorded where the task needs them; review Must fix findings are closed or explicitly open; every check is marked passed, failed or not run; database writes, loads, DDL and deployment stay user actions.
+Choices and artifact paths are recorded where the task needs them; review Must fix findings are closed or explicitly open; every check is marked passed, failed or not run.
