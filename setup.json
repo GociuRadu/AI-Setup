@@ -7,10 +7,10 @@
     "data": true,
     "pplan": true,
     "review": true,
+    "pr": true,
     "confluence-project": true,
     "handoff": true,
-    "improve": true,
-    "playwright": ["kiro"]
+    "improve": true
   },
   "agents": {
     "tester": { "on": true, "tier": "fast", "effort": "medium" },

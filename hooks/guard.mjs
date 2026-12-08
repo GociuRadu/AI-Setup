@@ -8,6 +8,8 @@
 // - run by the user only: data loaders, publishing, cloud CLIs, gh merges, repo deletes and releases;
 // - Git that skips the hooks and so the secret scan (--no-verify, commit -n, core.hooksPath);
 // - secret files (.env, local.env, ...) and the workspace's personal/ folder, by shell (redirects included) or file tools;
+// - installed guard and hook files (.ai/hooks/, .kiro/hooks/, ~/.copilot/hooks/guard.json, ~/.claude/settings.json,
+//   ~/.kiro/settings/permissions.yaml) against writes, edits or deletes (reads stay open; edit AI-Setup/ instead);
 // - encrypted .mdenc notes, by name, anywhere;
 // - a read of the whole Obsidian vault: the agent retries on one folder, so the user sees no prompt.
 // Ask, only what is rare and cannot be undone: Git that discards uncommitted work, deletes outside the workspace (the vault
@@ -52,6 +54,8 @@ const SECRET = /(^|[\\/\s"'=:])(\.?[\w-]*\.env(\.[\w-]+)*)(?=$|[\s"';|&)])/i;
 const EXAMPLE = /\.(example|sample|template|dist)\b/i;
 // commands that read, write, copy, pack, load or stage a file they name (`. ./.env` and `source .env` load it into the shell)
 const READER = /^\s*(?:(cat|type|gc|Get-Content|Select-String|sls|grep|egrep|rg|findstr|less|more|head|tail|awk|sed|cp|copy|Copy-Item|mv|move|Move-Item|notepad|code|strings|xxd|Format-Hex|base64|source|tar|zip|7z|Compress-Archive|scp|tee|Set-Content|Add-Content|Out-File|dd)\b|\.(?=\s)|git\s+add\b)/i;
+// commands that overwrite, move, edit in place or delete a file they name
+const WRITER = /^\s*(tee|Set-Content|Add-Content|Out-File|dd|cp|copy|Copy-Item|mv|move|Move-Item|rm|del|erase|rmdir|rd|ri|Remove-Item|Clear-Content|Clear-Item|Rename-Item|ren|New-Item|touch|sed|truncate|chmod)(\.exe)?\b/i;
 // the file a redirect writes (>, >>, >|, >&, 2>); quoted text is matched first and skipped, so a commit message may name one
 const REDIRECT = /"[^"]*"|'[^']*'|\d?>[>|&]?\s*("[^"]*"|'[^']*'|[^\s;|&<>]+)/g;
 
@@ -64,6 +68,30 @@ const isPersonal = (path, cwd, root = ROOT) => {
   const rel = relative(root, resolve(cwd, String(path))).replace(/\\/g, '/');
   return !outside(rel) && /^personal(\/|$)/i.test(rel);
 };
+// cheap pre-filter before hitting realpathSync on installed guard/hook/permission files
+const HOOK_HINT = /(?:^|[\\/])(?:\.ai|\.kiro|\.copilot|\.claude)(?:[\\/]|$)|guard\.(?:mjs|json)|hook\.mjs|pre-commit|permissions\.yaml|settings\.json/i;
+const PROTECTED_HOOK_MSG = 'installed guard and hook files are protected; edit AI-Setup/ and run node install.mjs instead';
+const isProtectedHook = (path, cwd, root = ROOT, includeParent = false) => {
+  const full = resolve(cwd, plain(path));
+  if (!HOOK_HINT.test(String(path)) && !HOOK_HINT.test(full)) return false;
+  const rel = relative(real(root), real(full)).replace(/\\/g, '/');
+  if (!outside(rel) && (/^(\.ai\/hooks|\.kiro\/(hooks|agents))(\/|$)/i.test(rel) || (includeParent && /^(\.ai|\.kiro)$/i.test(rel)))) return true;
+  const hrel = relative(real(homedir()), real(full)).replace(/\\/g, '/');
+  return !outside(hrel) && /^(\.copilot\/hooks\/guard\.json|\.claude\/settings\.json|\.kiro\/settings\/permissions\.yaml)$/i.test(hrel);
+};
+// checks whether a shell writer stage mutates a protected hook path (skips read-only sed without -i and cp sources)
+function writesProtectedHook(stage, cwd, root) {
+  const m = WRITER.exec(stage);
+  if (!m) return false;
+  const cmd = m[1].toLowerCase();
+  const args = tokens(stage).slice(1);
+  if (cmd === 'sed' && !args.some((a) => /^(-[a-zA-Z]*i|--in-place)/i.test(a))) return false;
+  const targets = /^(cp|copy|copy-item)$/.test(cmd)
+    ? args.filter((a) => !/^-/.test(a)).slice(-1)
+    : args;
+  const includeParent = /^(rm|del|erase|rmdir|rd|ri|remove-item|mv|move|move-item|rename-item|ren)$/.test(cmd);
+  return targets.some((t) => isProtectedHook(t.replace(/^[\w-]+[=:](?![\\/])/, ''), cwd, root, includeParent));
+}
 
 // the Obsidian vault of this device (.ai-device.json at the workspace root, read per call), or null
 function vaultOf(root) {
@@ -153,10 +181,11 @@ function parts(command) {
 
 // deny reason for a shell command, or null
 export function check(command, cwd = process.cwd(), root = ROOT) {
+  let dir = cwd;
   // each simple command on its own; a pipe keeps its parts together so `x | sqlcmd` is seen
   for (const part of parts(command)) {
     // $( ... ) and `...` run as commands of their own, also inside echo or an assignment
-    for (const [, a, b] of part.matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)) { const r = check(a ?? b, cwd, root); if (r) return r; }
+    for (const [, a, b] of part.matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)) { const r = check(a ?? b, dir, root); if (r) return r; }
     // per pipe stage, so `echo y | ssh host` is seen; a stage that only prints or searches text is skipped (git is in
     // SEARCH for its messages, so the force-push check, which needs git first, always runs)
     const hard = part.split('|').flatMap((s) => {
@@ -168,17 +197,28 @@ export function check(command, cwd = process.cwd(), root = ROOT) {
     const userOnly = part.split('|').map(bareCmd).filter((u) => !SEARCH.test(u) && !PRINT.test(u)).flatMap((u) => USER_ONLY.filter(([re]) => re.test(u)))[0];
     if (userOnly) return `${userOnly[1]} is run by the user only`;
     if (part.split('|').some((s) => skipsHooks(bareCmd(s), part))) return 'skipping Git hooks (--no-verify, commit -n, core.hooksPath) turns off the secret scan';
-    // code an interpreter runs inline: the strings inside it are checked as commands (os.system('git push -f'))
+    // code an interpreter runs inline: the strings inside it are checked as commands (os.system('git push -f')) and hook targets
     const bare = part.replace(WRAPPERS, '');
-    if (INLINE.test(bare)) for (const q of quotedDeep(bare)) { const r = check(q, cwd, root); if (r) return r; }
+    if (INLINE.test(bare)) {
+      for (const q of quotedDeep(bare)) {
+        const r = check(q, dir, root);
+        if (r) return r;
+        // shortcut: inline interpreter code cannot reliably separate reads from writes, so any protected hook path is denied; relax if an agent needs inline hook reads.
+        if (isProtectedHook(q, dir, root)) return PROTECTED_HOOK_MSG;
+      }
+    }
     // a program that only receives an env file (docker compose --env-file local.env) is fine; reading it is not
     // a glob counts when it can match a secret file name (cat *.env, .env.*, .en*)
     if (part.split('|').some((s) => { const u = bareCmd(s); return READER.test(u) && (isSecret(u) || tokens(u).some((t) => /[*?[]/.test(t) && globMatchesSecret(t))); })) return 'secret files (.env and similar) are never opened by the agent';
     // also after a wrapper, whose quotes would hide the redirect: bash -c "echo x > .env"
     if ([part, part.replace(WRAPPERS, '')].some((p) => [...p.matchAll(REDIRECT)].some((m) => m[1] && isSecret(m[1])))) return 'secret files (.env and similar) are never opened by the agent';
+    if ([part, part.replace(WRAPPERS, '')].some((p) => [...p.matchAll(REDIRECT)].some((m) => m[1] && isProtectedHook(m[1].replace(/^["']|["']$/g, ''), dir, root)))) return PROTECTED_HOOK_MSG;
+    if (part.split('|').some((s) => writesProtectedHook(bareCmd(s), dir, root))) return PROTECTED_HOOK_MSG;
     if (tokens(part).some((t) => /personal/i.test(t) && isPersonal(t.replace(/^[\w-]+[=:](?![\\/])/, ''), cwd, root))) return 'the personal/ folder is private';
     // a stage that only prints or commits text (echo, git commit -m) may name an .mdenc note; reading one may not
     if (part.split('|').some((s) => { const u = bareCmd(s); return (READER.test(u) || !SEARCH.test(u)) && isMdenc(u); })) return MDENC;
+    const cd = CD.exec(bare);
+    if (cd) dir = resolve(dir, plain(cd[1].replace(/^["']|["']$/g, '')));
     if (WRITE_TOOL.test(part) && !SEARCH.test(part)) return 'this tool writes to a database';
     if (!CLIENT.test(part)) continue;
     const stages = part.split('|');
@@ -197,7 +237,7 @@ export function check(command, cwd = process.cwd(), root = ROOT) {
     if (writesSql(quoted)) return 'the command contains writing SQL';
     for (const [, flagged, redirected] of cmd.matchAll(FILES)) {
       const raw = flagged ?? redirected;
-      const file = resolve(cwd, raw.replace(/^["']|["']$/g, ''));
+      const file = resolve(dir, raw.replace(/^["']|["']$/g, ''));
       if (!existsSync(file)) return `cannot read the SQL script ${raw} to check it`;
       if (writesSql(readFileSync(file, 'utf8'))) return `the SQL script ${raw} contains writing SQL`;
     }
@@ -264,12 +304,15 @@ function vaultPaths(args, cwd, root, toolName) {
   }
   return worst;
 }
+const WRITE_FILE_TOOL = /(edit|write|create|replace|insert|delete|remove|rename|move|patch|append)/i;
 // deny reason for a file tool call, or null
 export function checkPaths(args, cwd = process.cwd(), root = ROOT, toolName = '') {
+  const writes = WRITE_FILE_TOOL.test(String(toolName));
   for (const p of filePaths(args, toolName)) {
     if (isSecret(p)) return 'secret files (.env and similar) are never opened by the agent';
     if (isPersonal(p, cwd, root)) return 'the personal/ folder is private';
     if (/\.mdenc$/i.test(p)) return MDENC;
+    if (writes && isProtectedHook(p, cwd, root)) return PROTECTED_HOOK_MSG;
   }
   return null;
 }

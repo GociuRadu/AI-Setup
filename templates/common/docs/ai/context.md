@@ -1,6 +1,6 @@
 # {{PROJECT}} context
 
-Current state and open work.
+Current state and open work. Keep under ~500 words: 1 short sentence per bullet, link to plans/tasks instead of dumping details.
 
 ## Current state
 

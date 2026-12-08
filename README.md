@@ -18,7 +18,7 @@ Edit this repo, never the generated files, and rerun the install after every `gi
 
 ## Quick start
 
-Needs Git, Node.js 22 or newer, [gitleaks](https://github.com/gitleaks/gitleaks) (the secret scan; without it the install leaves the scan off and says so), and each tool opened once on the device: the install skips a tool it cannot find, so check the `tools:` line it prints. The install itself uses no npm packages; Kiro's `/playwright` skill needs `npm install -g @playwright/cli`.
+Needs Git, Node.js 22 or newer, [gitleaks](https://github.com/gitleaks/gitleaks) (the secret scan; without it the install leaves the scan off and says so), and each tool opened once on the device: the install skips a tool it cannot find, so check the `tools:` line it prints. The install itself uses no npm packages.
 
 ```powershell
 winget install --id Gitleaks.Gitleaks -e              # macOS: brew install gitleaks; then open a new terminal
@@ -57,14 +57,14 @@ Type `/<name>`, or describe the task and the matching skill starts.
 
 | Skill | Use it to |
 |---|---|
-| `/pplan` | Plan before building, decide between options or research a question: it asks the questions that change the design, researches the options, gets a challenger's second opinion on costly choices, writes one plan file |
-| `/review` | Review a change, find a bug's cause, explain code, or list shortcuts (`review`, `bug`, `analyze`, `debt`) |
+| `/pplan` | Plan before building, decide between options or research a question: asks independent frontier questions with options and picks, researches options, gets a challenger's second opinion on costly choices, writes one plan file |
+| `/review` | Review a change (Code and Spec/Goal separately), find a bug's cause, explain code, or list shortcuts (`review`, `bug`, `analyze`, `debt`) |
+| `/pr` | Draft a scannable pull request title and body (visual Summary, Before/After Evidence, Merge Danger door + blast radius) respecting repo templates |
 | `/data` | Design or review data models, DDL, migrations, loads and Spark notebooks |
 | `/obsidian` | Write or edit vault notes, bases and canvases; researched study notes in `Learn` |
 | `/confluence-project` | Read or update a project's Confluence page |
 | `/handoff` | Update `context.md` and print a short brief for a new chat |
 | `/improve` | Turn repeated failures into the smallest change to this setup |
-| `/playwright` | Kiro only: open, check, search or automate web pages from the shell (needs `playwright-cli`); Claude Code and Copilot use their built-in browser |
 
 ### Helpers
 
@@ -95,7 +95,7 @@ Model tiers ([setup.json](setup.json)): `tester` and `researcher` on `fast` (Hai
 | MCP | `mcp/atlassian.json` | `.mcp.json` | `.mcp.json` | `.kiro/settings/mcp.json` |
 | Secret scan | `hooks/git/hook.sh` | Git itself: global `core.hooksPath` → `work/.ai/hooks/git/` | same | same |
 
-All paths except `~/` are inside the work folder; the guard and the project templates are copied to `work/.ai/`, and `work/.ignore` keeps `AI-Setup/` and `.playwright-cli/` out of file searches. Outside it, the install writes the Copilot guard file (`~/.copilot/hooks/guard.json`, its own), removes our MCP servers from `~/.kiro/settings/mcp.json` and keeps Kiro's per-workspace `permissions.yaml` valid; in 4 more files it changes only its own keys:
+All paths except `~/` are inside the work folder; the guard and the project templates are copied to `work/.ai/`, and `work/.ignore` keeps `AI-Setup/` out of file searches. Outside it, the install writes the Copilot guard file (`~/.copilot/hooks/guard.json`, its own), removes our MCP servers from `~/.kiro/settings/mcp.json` and keeps Kiro's per-workspace `permissions.yaml` valid; in 4 more files it changes only its own keys:
 
 | File | Keys |
 |---|---|
@@ -110,7 +110,7 @@ Everything is in [setup.json](setup.json). After a change, rerun `node install.m
 
 ```json
 {
-  "skills": { "confluence-project": false, "playwright": ["kiro"] }
+  "skills": { "confluence-project": false, "data": ["copilot"] }
 }
 ```
 
@@ -124,7 +124,7 @@ Everything is in [setup.json](setup.json). After a change, rerun `node install.m
 
 | Layer | What it does |
 |---|---|
-| Guard ([hooks/guard.mjs](hooks/guard.mjs)), all 3 tools | **Blocks** hard stops (SQL writes, PRODUCTION, force-push, secret files, `personal/`, encrypted notes, skipping Git hooks), what you run yourself (publishing, loaders, cloud CLIs, `gh` merges and releases) and a read of the whole vault (the agent retries on one folder). **Asks** only before rare actions that cannot be undone (Git that loses uncommitted work, deletes outside the workspace, the vault's `Personal/`, MCP deletes and sends); Kiro blocks those too, because its allow rules can approve an ask unseen. A failure blocks. It catches accidents; it is not a sandbox. The full list is the code and its tests |
+| Guard ([hooks/guard.mjs](hooks/guard.mjs)), all 3 tools | **Blocks** hard stops (SQL writes, PRODUCTION, force-push, secret files, `personal/`, encrypted notes, skipping Git hooks, writes to installed hook/guard files), what you run yourself (publishing, loaders, cloud CLIs, `gh` merges and releases) and a read of the whole vault (the agent retries on one folder). **Asks** only before rare actions that cannot be undone (Git that loses uncommitted work, deletes outside the workspace, the vault's `Personal/`, MCP deletes and sends); Kiro blocks those too, because its allow rules can approve an ask unseen. A failure blocks. It catches accidents; it is not a sandbox. The full list is the code and its tests |
 | GitHub | Branch protection on `main` (a ruleset: block force pushes and deletion), set once per repo on github.com, so a push cannot rewrite or remove it whatever the guard misses |
 | Secret scan ([hooks/git/hook.sh](hooks/git/hook.sh)), every repo on the device | Refuses a commit whose staged changes hold a secret (gitleaks), then runs the repo's own hook; the guard blocks agents from skipping it (`--no-verify`, `commit -n`, `core.hooksPath`). A repo with its own `core.hooksPath` (husky, lefthook) runs only its own hooks, and `pre-commit install` (pre-commit.com) refuses while the global one is set. CI scans the whole history again |
 | Tool settings | Claude Code auto mode and deny rules; Copilot never-auto-approve rules (Copilot runs a call when a hook times out); Kiro deny rules |
@@ -139,11 +139,11 @@ Each project lives in `work/<project>/`, with its Git repo in `<project>/code/` 
 | File | Holds |
 |---|---|
 | `project.md` | Stack, commands, DEV and PRODUCTION names; written once |
-| `context.md` | Current state and open work, kept up to date by the AI |
-| `memory.md` | Decisions and non-obvious bugs |
+| `context.md` | Current state and open work (~500-word cap), kept up to date by the AI |
+| `memory.md` | Thin index of project-wide decisions and recurring bugs (~1.5k-token cap); deep playbooks in `memory/<topic>.md`, superseded rows in `memory-archive.md` |
 | `plans/`, `reports/` | Plans from `/pplan`, reports from `/review` |
 
-Missing files are created from [templates/](templates/) (`app` or `data-eng`).
+Missing files are created from [templates/](templates/) (`common`, plus `app` or `data-eng`).
 
 ## Maintain
 
@@ -160,9 +160,8 @@ CI runs `node --test` on Windows and Linux (Node 24) and a gitleaks secret scan 
 ## Credits
 
 - The reply rules in `rules/always.md` adapt [ayghri/i-have-adhd](https://github.com/ayghri/i-have-adhd) (MIT): next action first, numbered steps, state each turn, lists of 5 at most.
-- Batched grilling with open questions recomputed each round, and the handoff's "written at" line, adapt [mattpocock/skills](https://github.com/mattpocock/skills) (`grilling`, `handoff`), read 2026-12-07.
+- Frontier grilling, PR body shape (Summary/Evidence/Merge Danger), two-axis review, handoff staleness and `writing-for-agents` pruning rules adapt [mattpocock/skills](https://github.com/mattpocock/skills), read 2026-12-08.
 - The Writing rules draw on Wikipedia's [Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing) and [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop); the Understanding rules on Anthropic's [AI assistance and coding skills](https://www.anthropic.com/research/AI-assistance-coding-skills) study (2026) and Claude Code's Learning output style.
 - Code rules follow [Ponytail](https://github.com/DietrichGebert/ponytail) (MIT).
 - `skills/obsidian/bases*.md` and `canvas*.md`: [kepano/obsidian-skills](https://github.com/kepano/obsidian-skills) `9c9560a` (MIT, Copyright (c) 2026 Steph Ango).
-- `skills/playwright/`: [microsoft/playwright-cli](https://github.com/microsoft/playwright-cli) `dc5f4d5` (Apache-2.0, see its LICENSE).
 - The decision Review column in the `memory.md` template is adapted from [chief-of-staff](https://github.com/alirezarezvani/claude-skills/tree/main/c-level-advisor/skills/chief-of-staff) (MIT).

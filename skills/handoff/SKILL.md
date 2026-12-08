@@ -5,12 +5,12 @@ argument-hint: "[next goal or target tool]"
 ---
 # Handoff
 
-1. **Update `context.md`** of the active project: replace its stale lines with the current state, open work and decisions from this session, so the next agent starts from the file, not the chat. Decisions with a reason also go into `memory.md`.
+1. **Update `context.md`** of the active project: replace its stale lines with the current state, open work and decisions from this session, so the next agent starts from the file, not the chat. Decisions that meet the `memory.md` bar also go into `memory.md`.
 2. **Print one brief**, at most 25 lines, in a ````markdown fence so inner code blocks survive. Use only facts from this chat and files already read; done means verified, with the command that showed it. Point to files, logs and pages by path or URL instead of copying them.
 
 ```
 # Handoff: <topic>
-Written: <date and time>; every line was true then
+Written: <date and time>; verify branch, PR and file state before acting
 Project: <folder>; repo <project>/code; branch <name, if known>
 Read first: <project>/docs/ai/context.md, <active plan, if any>
 
@@ -19,6 +19,7 @@ Files in play: <paths>
 Just tried: <command or change> -> <result, key error line>
 Next step: <exact step> in <path>; check: <command>
 Not verified: <items>
+Suggested skill: <skill name, if any>
 ```
 
 Reply with the block and one line naming the tool to use in the new chat (Claude Code, Copilot or Kiro).

@@ -16,5 +16,5 @@ Fix the setup where it actually failed. A model-written rule that nobody needed 
    - a rule for every session: `rules/always.md` (it loads every turn, so it must earn its line);
    - a workflow or know-how: the skill that uses it; a helper's behaviour: `agents/<name>.md`; something that must never happen: the guard (`hooks/guard.mjs`) with a test, because a check beats an instruction.
    - Ponytail code rules: compare `rules/always.md` with the latest https://github.com/DietrichGebert/ponytail `AGENTS.md`; the version last compared is in `docs/ai/memory.md`.
-3. **Propose:** a flat list: target file, the exact 1-3 line diff (prefer tightening or deleting over adding), and the failure it prevents, quoted from the session. Wait for approval.
+3. **Propose:** a flat list: target file, the exact 1-3 line diff, and the failure it prevents, quoted from the session with any customer data, IDs, paths or secrets masked. When editing rules or skills: front-load trigger words in descriptions, state the positive target instead of negations, and delete whole no-op or stale sentences rather than piling on text. Wait for approval.
 4. **Apply** the approved items in the AI-Setup repo. Run `node --test` and `node install.mjs` from the repo root; report both results. Leave the commit to the user.

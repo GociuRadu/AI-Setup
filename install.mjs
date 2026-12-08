@@ -159,17 +159,21 @@ export function workFiles({ repo, setup, tools, work, vault }) {
     if (on('claude')) out[`.claude/agents/${name}.md`] = yaml({ name, description: meta.description, model: model('claude'), ...(cfg.effort && { effort: cfg.effort }), tools: list('claude').join(', ') }) + header(`agents/${name}.md`) + body;
     if (on('copilot')) out[`.github/agents/${name}.agent.md`] = yaml({ name, description: meta.description, tools: list('copilot'), model: model('copilot'), ...(cfg.effort && { 'reasoning-effort': cfg.effort }) }) + header(`agents/${name}.md`) + body;
     if (on('kiro')) {
+      const kiroHook = posix(join(work, '.ai/hooks/kiro/hook.mjs'));
       out[`.kiro/agents/${name}.json`] = json({
         name, description: meta.description, model: model('kiro'), tools: list('kiro'), prompt: body.trim(),
-        // a custom Kiro agent does not get the workspace hooks, so the guard is attached to it
-        ...(setup.hooks.guard && { hooks: [{ name: 'guard', trigger: 'PreToolUse', action: { type: 'command', command: 'node .ai/hooks/kiro/hook.mjs' }, timeout: 10 }] }),
+        // a custom Kiro agent does not get the workspace hooks, so the guard is attached to it (full path so any cwd works)
+        ...(setup.hooks.guard && { hooks: [{ name: 'guard', trigger: 'PreToolUse', action: { type: 'command', command: `node "${kiroHook}"` }, timeout: 10 }] }),
       });
     }
   }
   if (setup.hooks.guard) {
     out['.ai/hooks/guard.mjs'] = readFileSync(join(repo, 'hooks/guard.mjs'));
     for (const tool of tools) out[`.ai/hooks/${tool}/hook.mjs`] = readFileSync(join(repo, 'hooks', tool, 'hook.mjs'));
-    if (on('kiro')) out['.kiro/hooks/guard.json'] = readFileSync(join(repo, 'hooks/kiro/guard.json'));
+    if (on('kiro')) {
+      const kiroHook = posix(join(work, '.ai/hooks/kiro/hook.mjs'));
+      out['.kiro/hooks/guard.json'] = readText(join(repo, 'hooks/kiro/guard.json')).replaceAll('{{HOOK}}', () => kiroHook);
+    }
   }
   // LF always: a \r in a shell hook would refuse every commit on the device
   if (setup.hooks['secret-scan']) for (const name of GIT_HOOKS) out[`${GIT_HOOKS_DIR}/${name}`] = readText(join(repo, 'hooks/git/hook.sh'));
@@ -198,6 +202,7 @@ export function claudeDeny(work) {
   const hostinger = ['vps', 'hosting', 'agency-hosting', 'dns', 'domains', 'wordpress', 'billing', 'reach'].flatMap((s) => [`mcp__hostinger-${s}__execute`, `mcp__hostinger-${s}__multi-execute`]);
   return [
     ...['**/.env', '**/.env.*', '**/*.env', '**/*.mdenc', `${ws}/personal/**`].flatMap((p) => [`Read(${p})`, `Edit(${p})`]),
+    `Edit(${ws}/.ai/hooks/**)`, `Edit(${ws}/.kiro/hooks/**)`, `Edit(${ws}/.kiro/agents/**)`,
     ...['git *push*--force*', 'git *push* -f*', 'docker volume rm *', 'docker volume prune*', 'docker system prune*', 'docker*compose*down*-v*', 'docker*compose*prod*', 'ssh *', 'scp *', 'sftp *'].flatMap(sh),
     ...hostinger, 'mcp__hostinger-wordpress-sites__execute_site_tool', 'mcp__claude_ai_Atlassian_MCP__executeDestructive', 'mcp__atlassian__executeDestructive',
   ];
@@ -282,7 +287,10 @@ export function vscodeKeys(setup, copilot = true) {
     '/\\bgit\\s+push\\b.*(--force|\\s-f\\b)/i': false, '/\\bdown\\b.*(\\s-v\\b|--volumes)/i': false, '/\\bdocker\\s+(volume\\s+(rm|prune)|system\\s+prune)\\b/i': false,
     '/(^|[\\s;&|(])(ssh|scp|sftp)(\\.exe)?\\s/i': false, '/\\.env\\b|\\.mdenc\\b/i': false,
   };
-  keys['chat.tools.edits.autoApprove'] = { '**/.env': false, '**/.env.*': false, '**/*.env': false, '**/*.mdenc': false, '**/personal/**': false };
+  keys['chat.tools.edits.autoApprove'] = {
+    '**/.env': false, '**/.env.*': false, '**/*.env': false, '**/*.mdenc': false, '**/personal/**': false,
+    '**/.ai/hooks/**': false, '**/.kiro/hooks/**': false, '**/.kiro/agents/**': false,
+  };
   return keys;
 }
 // JSON with comments (VS Code settings.json): comments and trailing commas become spaces, so the text parses as JSON and
@@ -501,7 +509,7 @@ export function install(opts = {}) {
   };
   // a device can turn a tool off in .ai-device.json: "tools": { "copilot": false } (the old setup's array form is ignored)
   const tools = TOOLS.filter((t) => setup.tools[t] && found[t] && !(isObj(device.tools) && device.tools[t] === false));
-  const clis = Object.fromEntries([['claude', 'claude'], ['gitleaks', 'gitleaks'], ['playwright', 'playwright-cli']].map(([k, c]) => [k, detect(c)]));
+  const clis = Object.fromEntries([['claude', 'claude'], ['gitleaks', 'gitleaks']].map(([k, c]) => [k, detect(c)]));
   const projects = readdirSync(work, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.') && existsSync(join(work, e.name, 'code'))).map((e) => e.name).sort();
   setup.deviceModels = isObj(device.models) ? device.models : {};
 
@@ -561,7 +569,7 @@ export function install(opts = {}) {
     // Git runs a hook only when it is executable (Windows does not check)
     if (!dry && rel.startsWith(`${GIT_HOOKS_DIR}/`) && process.platform !== 'win32') chmodSync(file, 0o755);
   }
-  const ignoreLines = ['/AI-Setup/', '/.playwright-cli/'];
+  const ignoreLines = ['/AI-Setup/'];
   write(join(work, '.ignore'), mergeIgnore(existsSync(join(work, '.ignore')) ? readFileSync(join(work, '.ignore'), 'utf8') : '', ignoreLines, managed.ignore ?? []));
 
   // 2. MCP: workspace files, plus our servers taken out of Kiro's user-level file (~/.claude.json is never touched)
