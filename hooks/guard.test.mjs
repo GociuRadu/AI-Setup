@@ -70,8 +70,7 @@ const cases = [
   ...['mcp_hostinger_execute', 'mcp_hostinger-mcp_multi-execute', 'mcp_hostinger_execute_site_tool', 'mcp_atlassian-mcp_executeDestructive', 'mcp__claude_ai_Atlassian_MCP__executeDestructive'].map((t) => [D, t, {}]),
   ...sh(N, 'npm test', 'git status', 'git commit -m "docs: explain docker compose down -v and ssh"', 'docker compose -p app_test up -d', 'docker compose --env-file local.env up -d',
     'docker compose down --remove-orphans', 'docker compose exec api pytest tests/products', 'ssh-keygen -t ed25519', 'gh pr create --title "fix ssh config docs"', 'if [ -f x ]; then echo ok; fi',
-    'timeout 5 node x.js', 'time npm test', 'nohup npm run dev', 'command -v node', '/usr/bin/env node x.js', 'echo $(node --version)', 'python -m venv .venv', 'npm install personal-finance-lib',
-    'playwright-cli -s=gh open https://github.com/login --persistent --headed'),
+    'timeout 5 node x.js', 'time npm test', 'nohup npm run dev', 'command -v node', '/usr/bin/env node x.js', 'echo $(node --version)', 'python -m venv .venv', 'npm install personal-finance-lib'),
 
   // secrets, personal/ and .mdenc: by shell or file tool, by path or by glob
   ...sh(D, 'cat .env.example .env', 'cat .env', 'Get-Content -Path "C:\\app\\local.env"', 'type code\\.test.env', 'grep PASSWORD .env.local', 'Get-Content x.txt | Select-String key; cat prod.env',
@@ -102,6 +101,20 @@ const cases = [
   ...on(D, 'apply_patch', patch('*** Update File: code/.env\n@@\n-a\n+b'), patch('*** Add File: personal/x.md\n+x')),
   ...on(N, 'apply_patch', patch('*** Update File: src/a.py\n@@\n-a\n+b'), patch('*** Delete File: src/old.py')),
   [/outside the workspace/, 'apply_patch', patch(`*** Delete File: ${join(homedir(), 'zz-outside.txt')}`)],
+
+  // installed guard and hook files: protected from writes, edits and deletes; reads and editing AI-Setup/ stay open
+  ...sh(D, 'echo x > .ai/hooks/guard.mjs', 'bash -c "echo x > .ai/hooks/git/pre-commit"', 'Set-Content .ai/hooks/guard.mjs x', 'rm .ai/hooks/guard.mjs',
+    'rm -rf .ai/hooks', 'rm -rf .ai', 'rm -rf .kiro', 'cd .ai/hooks && rm guard.mjs', 'mv .ai/hooks/guard.mjs .ai/hooks/old.mjs', 'cp x .ai/hooks/guard.mjs',
+    'sed -i s/a/b/ .kiro/hooks/guard.json', 'sed -Ei s/a/b/ .ai/hooks/guard.mjs', "node -e \"fs.writeFileSync('.ai/hooks/guard.mjs','')\"",
+    `echo {} > "${join(homedir(), '.copilot', 'hooks', 'guard.json')}"`, `Set-Content "${join(homedir(), '.claude', 'settings.json')}" x`),
+  ...on(D, 'Edit', { file_path: '.ai/hooks/guard.mjs' }, { file_path: '.kiro/hooks/guard.json' }, { file_path: '.kiro/agents/tester.json' }, { file_path: join(homedir(), '.copilot', 'hooks', 'guard.json') }, { file_path: join(homedir(), '.claude', 'settings.json') }, { file_path: join(homedir(), '.kiro', 'settings', 'permissions.yaml') }),
+  ...on(D, 'MultiEdit', { file_path: '.ai/hooks/guard.mjs' }),
+  ...on(D, 'fsWrite', { path: '.kiro/hooks/guard.json' }, { path: '.kiro/agents/reviewer.json' }),
+  ...on(D, 'replace_string_in_file', { filePath: '.ai/hooks/git/pre-commit' }),
+  ...on(D, 'apply_patch', patch('*** Update File: .ai/hooks/guard.mjs\n@@\n-a\n+b')),
+  ...on(N, 'Read', { file_path: '.ai/hooks/guard.mjs' }, { file_path: join(homedir(), '.copilot', 'hooks', 'guard.json') }, { file_path: join(homedir(), '.kiro', 'settings', 'permissions.yaml') }),
+  ...on(N, 'Edit', { file_path: 'AI-Setup/hooks/guard.mjs' }),
+  ...sh(N, 'cat .ai/hooks/guard.mjs', 'sed -n 1,5p .ai/hooks/guard.mjs', 'cp .ai/hooks/guard.mjs copy.mjs', 'node --check .ai/hooks/guard.mjs', 'git commit -m "protect .ai/hooks/guard.mjs"'),
 
   // run by the user only: cloud CLIs, gh merges, deletes and releases, publishing, loaders, Hostinger changes
   ...sh(D, 'az group list', 'kubectl get pods', 'helm list', 'terraform plan', 'gh pr merge 12', 'gh repo delete o/r --yes', 'gh release create v1', 'gh api -X DELETE repos/o/r/labels/x',

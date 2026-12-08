@@ -12,7 +12,7 @@ Named in the request, else from the words; unclear: `review`.
 
 | Mode | Work | Verdict |
 |---|---|---|
-| `review` | Scope: the named files, else `git diff HEAD` (on a branch also `<main>...HEAD`). Read changed files, direct callers and tests; run no suites unless asked (`tester` when you do). Large change (10+ code files) or folder audit: one `researcher` per area, then `reviewer`; verify every finding yourself. `security`: only that area. | `ready` / `fix first` |
+| `review` | Scope: the named files, else `git diff HEAD` (on a branch also `<main>...HEAD`); verify the ref resolves and the diff is non-empty before spawning `reviewer`. Check two separate axes so a pass on one never hides a fail on the other: **Code** (test diffs first, callers, bugs, security, scale, lean) and **Spec/Goal** (matches the plan/ticket/goal; say "no spec available" rather than inventing requirements). Run no suites unless asked (`tester` when you do). Large change (10+ code files) or folder audit: one `researcher` per area, then `reviewer`; verify every finding yourself. `security`: only that area. | `ready` / `fix first` |
 | `bug` | The steps below. | `cause proven` / `unproven` / `fixed` |
 | `analyze` | Read code, tests and config; wide scope: one `researcher` per area. Facts only as far as evidence goes; unverified: **U** and what would confirm it. | none |
 | `debt` | List every `shortcut:` comment (a deliberate shortcut that names its limit) with the command below. One table row per marker: path:line, limit, upgrade trigger; no trigger named: `no-trigger`. Chat only. | `<N> markers, <M> with no trigger` |
@@ -22,9 +22,9 @@ Named in the request, else from the words; unclear: `review`.
 ## Bug
 1. **Contain:** bad data still flowing on PRODUCTION: first propose containment (pause the trigger or job) for the user to run.
 2. **Known first:** `memory.md` and known issues.
-3. **Reproduce:** one side-effect-free command that shows the exact symptom (red). Cannot reproduce: the cause is **unproven**; say what would prove it.
+3. **Reproduce & minimise:** one side-effect-free command that shows the exact symptom (red), then cut unrelated inputs until every remaining part is load-bearing. Cannot reproduce: the cause is **unproven**; say what would prove it.
 4. **Hypotheses:** test 3-5, ranked, one at a time. Wrong data: counts per stage, key uniqueness, NULL keys, casts, join fan-out. Tag debug output `[DEBUG-xxxx]` and remove it by searching the tag.
-5. **Fix (when asked):** a test for the reported case, run red first; then the root cause fixed once in the shared code, after a grep of its callers; both green. Dropping bad rows or a catch-all is a workaround: call it that.
+5. **Fix (when asked):** a test for the reported case, proven red before the fix (if a temporary mutation was used to prove it red, verify the mutation ran before reverting it); then fix the root cause once in shared code after grepping callers; both green. Dropping bad rows or a catch-all is a workaround: call it that.
 6. A cause that was not obvious gets a row in the project's `memory.md`.
 
 Every finding has a concrete case ("this input gives this wrong result") and `path:line`, a command output or a count, in plain words a reader new to the code follows. No style taste, no "consider".
@@ -44,4 +44,4 @@ Every finding has a concrete case ("this input gives this wrong result") and `pa
 **Style:** [report.md](report.md) owns the layout and the build enforces its limits. One point it does not cover:
 - **The "so what":** add at least 1 finding the data implies but does not show (noise wider than the decision margin, a threshold missed, the stage that loses rows). Never only restate the numbers.
 
-PR description on request: title under 70 characters, then **Summary**, **Tested**, **Not tested**, **Risk**.
+PR description: use the `pr` skill.
