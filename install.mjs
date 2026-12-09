@@ -6,7 +6,7 @@
 // Git core.hooksPath to its secret scan (git config, only while unset or ours), and records what it wrote in <work>/.ai-device.json. It deletes only files it wrote
 // itself; a file of someone else's at a path it needs is moved to <work>/.ai/backup/ first. A second run changes nothing.
 // No npm packages: Node 22+ only.
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, renameSync, cpSync, realpathSync, readlinkSync, unlinkSync, chmodSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, renameSync, cpSync, realpathSync, chmodSync } from 'node:fs';
 import { join, dirname, resolve, relative, isAbsolute, sep, basename } from 'node:path';
 import { createHash } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
@@ -16,12 +16,10 @@ import { COPILOT_ASK, KIRO_ASK } from './hooks/guard.mjs';
 
 // one spelling per path, the one on disk: a shell started in c:\users\x and one in C:\Users\x must write the same files
 const drive = (p) => { try { return realpathSync.native(p); } catch { return p.replace(/^[a-z]:/, (d) => d.toUpperCase()); } };
-// the same for a path that may not exist (a broken link's target): the real spelling of its nearest existing folder, plus
-// the rest, so an 8.3 short name (C:\Users\RUNNER~1) and the long one compare equal
-const realOf = (p) => { try { return realpathSync.native(p); } catch { const up = dirname(p); return up === p ? drive(p) : join(realOf(up), basename(p)); } };
 export const REPO = drive(dirname(fileURLToPath(import.meta.url)));
 export const TOOLS = ['claude', 'copilot', 'kiro'];
 const TIERS = ['fast', 'balanced', 'deep'];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const AGENT_TOOLS = {
   claude: { read: ['Read'], search: ['Grep', 'Glob'], web: ['WebSearch', 'WebFetch'], execute: ['Bash', 'PowerShell'] },
   copilot: { read: ['read'], search: ['search'], web: ['web'], execute: ['execute'] },
@@ -31,12 +29,6 @@ const SKILL_DIR = { claude: '.claude/skills', copilot: '.github/skills', kiro: '
 const SKIP = /(^|\/)(__pycache__|node_modules)(\/|$)|\.pyc$|\.test\.mjs$/;
 // the hook entry in ~/.claude/settings.json is ours when it runs this script
 const CLAUDE_HOOK = '.ai/hooks/claude/hook.mjs';
-// shortcut: the OLD_* clean-ups below (and OLD_KIRO_BLOCK, the old manifest keys) migrate the old setup; delete them after
-// the work laptop's second install of this one.
-// .claude/settings.local.json keys the old setup wrote: bypassPermissions and blanket allows would skip auto mode's checks
-const OLD_LOCAL_ALLOW = ['Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell', 'WebFetch', 'WebSearch'];
-// the old vault .claude/ folder, removed on every device (Obsidian Sync does not carry dot folders)
-const OLD_VAULT_CLAUDE = ['CLAUDE.md', 'settings.json', 'hooks/block-private.mjs', 'hooks/block-private.test.mjs'];
 const EXAMPLES = ['**/*.example', '**/*.sample', '**/*.template', '**/*.dist'];
 // the secret scan's folder (the global core.hooksPath) and the client hooks it holds: pre-commit scans, every name runs the
 // repo's own hook, which a global hooksPath would otherwise skip
@@ -95,6 +87,7 @@ export function loadSetup(repo = REPO) {
   for (const t of TIERS) for (const tool of TOOLS) if (typeof s.models[t]?.[tool] !== 'string' || !s.models[t][tool]) throw new Error(`setup.json: models.${t}.${tool} must be a model id`);
   for (const [n, a] of Object.entries(s.agents)) {
     if (!isObj(a) || !isSwitch(a.on) || !TIERS.includes(a.tier)) throw new Error(`setup.json: agents.${n} needs on (true, false or a list of tools) and tier (${TIERS.join(', ')})`);
+    if (a.effort !== undefined && !EFFORTS.includes(a.effort)) throw new Error(`setup.json: agents.${n}.effort must be one of ${EFFORTS.join(', ')}`);
   }
   for (const k of ['main', 'builtins']) if (s[k] && !TIERS.includes(s[k].tier)) throw new Error(`setup.json: ${k}.tier must be one of ${TIERS.join(', ')}`);
   for (const group of ['tools', 'rules', 'hooks']) for (const [n, v] of Object.entries(s[group])) if (typeof v !== 'boolean') throw new Error(`setup.json: ${group}.${n} must be true or false`);
@@ -118,7 +111,7 @@ export function vscodeUserDir(home = homedir()) {
 }
 
 // The files the setup puts inside <work>, as { relative path: text or Buffer }.
-export function workFiles({ repo, setup, tools, work, vault }) {
+export function workFiles({ repo, setup, tools, work }) {
   const out = {};
   const on = (t) => tools.includes(t);
   const header = (src) => `<!-- Generated from AI-Setup/${src} by node install.mjs; edit the source and rerun. -->\n`;
@@ -183,6 +176,7 @@ export function workFiles({ repo, setup, tools, work, vault }) {
 }
 
 const same = (a, b) => Buffer.from(a).equals(Buffer.from(b));
+const sha = (data) => createHash('sha256').update(data).digest('hex').slice(0, 16);
 // the same JSON value whatever the order of object keys (array order counts)
 const sorted = (v) => Array.isArray(v) ? v.map(sorted) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v;
 const sameJson = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
@@ -248,7 +242,7 @@ export function mergeClaudeSettings(cur, { setup, work, enabled, managed, repo =
     // the main model, unless the user picked another one (with /model or by hand) after the install last set it
     if (setup.main) {
       const want = setup.models[setup.main.tier].claude;
-      const ours = managed.claudeModel ?? (managed.claudeKeys?.includes('model') ? want : undefined);
+      const ours = managed.claudeModel;
       if (s.model === undefined || s.model === ours) { s.model = want; model = want; }
     }
     // the model of a built-in or other agent that names none (Explore, general-purpose), so it does not inherit the
@@ -399,10 +393,8 @@ export function mergeMcp(cur, { key, servers, remove, entry }) {
 
 // Kiro permissions.yaml: `rules:` items, each kept as its own text; ours are JSON one-liners matched by content, since
 // Kiro rewrites the file and drops comments
-// the old setup's generated block (node _ai/sync.mjs), dropped whole
-const OLD_KIRO_BLOCK = /^\s*# >>> generated by node _ai\/sync\.mjs[^\n]*\n(?:[^\n]*\n)*?\s*# <<< generated by node _ai\/sync\.mjs[^\n]*(\n|$)/m;
 export function parseKiroRules(text) {
-  const lines = text.replace(/\r\n/g, '\n').replace(OLD_KIRO_BLOCK, '').replace(/\n+$/, '').split('\n');
+  const lines = text.replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n');
   // `rules:`, also `rules: []` and `rules: # note`
   const start = lines.findIndex((l) => /^rules:\s*(\[\s*\])?\s*(#.*)?$/.test(l));
   // an inline list (rules: [{...}]) would get a second rules: key, which can make Kiro deny every call
@@ -455,17 +447,13 @@ export function kiroRules({ work, vault, home = homedir(), temp = tmpdir() }) {
     { capability: 'mcp', match: ['*executeDestructive*', '*hostinger*_execute', '*hostinger*multi-execute*', '*execute_site_tool*'], effect: 'deny' },
   ];
 }
-export function mergeKiroPermissions(text, { rules, managed, vault }) {
+export function mergeKiroPermissions(text, { rules, managed }) {
   const { head, items, tail, indent } = parseKiroRules(text);
   const drop = new Set([...(managed.kiroRules ?? []), ...rules].map(canon));
   const seen = new Set();
-  const v = vault && posix(vault).replace(/\/+$/, '');
   const kept = items.filter((it) => {
     const line = it.lines.join('\n');
-    // a stray marker of the old setup's block, and its vault rules (Personal denied, .obsidian excluded) that the guard now handles
-    if (/# (>>>|<<<) generated by node _ai\/sync\.mjs/.test(line)) return false;
     if (!it.rule) return true;
-    if (v && /Personal\/\*\*|\.obsidian\/\*\*/.test(JSON.stringify(it.rule)) && JSON.stringify(it.rule).includes(v)) return false;
     const c = canon(it.rule);
     if (drop.has(c) || seen.has(c)) return false;
     seen.add(c);
@@ -501,8 +489,8 @@ export function install(opts = {}) {
     try { device = JSON.parse(readFileSync(deviceFile, 'utf8')); } catch { throw new Error(`${deviceFile} is not valid JSON; fix or delete it, then run again`); }
   }
   const managed = device.manifest ?? {};
-  // the vault: --vault, else the device file (the old setup kept it under obsidian.vault)
-  let vault = opts.vault ?? device.vault ?? device.obsidian?.vault;
+  // the vault: --vault, else the device file
+  let vault = opts.vault ?? device.vault;
   if (vault) vault = drive(vault);
   const warnings = [];
   if (vault && !(existsSync(join(vault, '.obsidian')))) { warnings.push(`vault ${vault} has no .obsidian folder: left out until it is fixed`); vault = undefined; }
@@ -561,7 +549,7 @@ export function install(opts = {}) {
   };
 
   // 1. files inside <work>
-  const files = workFiles({ repo, setup, tools, work, vault });
+  const files = workFiles({ repo, setup, tools, work });
   const before = new Set(managed.files ?? []);
   for (const rel of [...before].filter((f) => !(f in files))) remove(join(work, rel));
   // empty folders left by removed files, up to the managed roots
@@ -570,9 +558,13 @@ export function install(opts = {}) {
       if (existsSync(d) && !readdirSync(d).length) rmSync(d, { recursive: true }); else break;
     }
   }
+  // a file of ours that differs from what the last install wrote was edited by hand: it goes to the backup first
+  const hashes = {};
   for (const [rel, data] of Object.entries(files)) {
     const file = join(work, rel);
-    if (existsSync(file) && !before.has(rel) && !same(readFileSync(file), data)) backup(file, rel);
+    const cur = existsSync(file) ? readFileSync(file) : null;
+    if (cur && !same(cur, data) && (!before.has(rel) || (managed.hashes?.[rel] && managed.hashes[rel] !== sha(cur)))) backup(file, rel);
+    hashes[rel] = sha(data);
     write(file, data);
     // Git runs a hook only when it is executable (Windows does not check)
     if (!dry && rel.startsWith(`${GIT_HOOKS_DIR}/`) && process.platform !== 'win32') chmodSync(file, 0o755);
@@ -618,7 +610,7 @@ export function install(opts = {}) {
   }
 
   // 3. user-level settings the tools require
-  const next = { files: Object.keys(files).sort(), ignore: ignoreLines };
+  const next = { files: Object.keys(files).sort(), hashes, ignore: ignoreLines };
   const claudeFile = join(home, '.claude', 'settings.json');
   if (tools.includes('claude') || managed.claudeDeny) {
     const cur = readJson(claudeFile);
@@ -659,12 +651,9 @@ export function install(opts = {}) {
   const kiroFile = join(home, '.kiro', 'settings', 'permissions.yaml');
   if (existsSync(join(home, '.kiro')) && (tools.includes('kiro') || managed.kiroRules)) {
     const rules = tools.includes('kiro') ? kiroRules({ work, vault, home }) : [];
-    writeUser(kiroFile, mergeKiroPermissions(existsSync(kiroFile) ? readFileSync(kiroFile, 'utf8') : '', { rules, managed, vault }));
+    writeUser(kiroFile, mergeKiroPermissions(existsSync(kiroFile) ? readFileSync(kiroFile, 'utf8') : '', { rules, managed }));
     if (rules.length) next.kiroRules = rules;
   }
-  // Kiro's own rules for the work folder (the old setup kept its block there); the path is Kiro's hash of the folder
-  const kiroWs = join(home, '.kiro', 'workspace-roots', createHash('sha256').update(process.platform === 'win32' ? posix(work).toLowerCase() : posix(work)).digest('hex').slice(0, 16), 'permissions.yaml');
-  if (existsSync(kiroWs)) writeUser(kiroWs, mergeKiroPermissions(readFileSync(kiroWs, 'utf8'), { rules: [], managed: {}, vault }));
   // the secret scan: the global core.hooksPath, so every repo on the device runs it, cloned before or after the install;
   // first set only with gitleaks found (without it the hook refuses every commit), never over a hooksPath of the user's, and
   // removed only when setup.json turns the scan off: a run from a shell that misses gitleaks keeps it on
@@ -690,39 +679,7 @@ export function install(opts = {}) {
     }
   }
 
-  // 4. what the old setup left that now gets in the way
-  const local = join(work, '.claude', 'settings.local.json');
-  if (existsSync(local)) {
-    const cur = readJson(local);
-    if (cur) {
-      const s = structuredClone(cur);
-      if (s.permissions?.defaultMode === 'bypassPermissions') delete s.permissions.defaultMode;
-      if (Array.isArray(s.permissions?.allow)) s.permissions.allow = s.permissions.allow.filter((r) => !OLD_LOCAL_ALLOW.includes(r));
-      if (s.permissions && !s.permissions.allow?.length) delete s.permissions.allow;
-      if (s.permissions && !Object.keys(s.permissions).length) delete s.permissions;
-      delete s.hooks; // a workspace Claude hook would also run in Copilot
-      if (!Object.keys(s).length) remove(local); else write(local, json(s));
-    }
-  }
-  // the old setup's links in ~/.kiro/skills into <work>/skills/, which no longer exists: Kiro lists them but cannot read them
-  const kiroSkills = join(home, '.kiro', 'skills');
-  for (const e of existsSync(kiroSkills) ? readdirSync(kiroSkills, { withFileTypes: true }).filter((d) => d.isSymbolicLink()) : []) {
-    const link = join(kiroSkills, e.name);
-    const r = relative(work, realOf(resolve(kiroSkills, readlinkSync(link).replace(/^\\\\\?\\/, ''))));
-    if (existsSync(link) || !r || r.startsWith('..') || isAbsolute(r)) continue;
-    changes.push(`remove ${link}`);
-    if (!dry) unlinkSync(link); // only the link; its target is already gone
-  }
-  if (vault) {
-    const old = join(vault, '.claude');
-    const rest = walk(old);
-    if (rest.length && rest.every((f) => OLD_VAULT_CLAUDE.includes(f))) {
-      for (const f of rest) backup(join(old, f), `vault-claude/${f}`);
-      if (!dry) rmSync(old, { recursive: true, force: true });
-    }
-  }
-
-  // 5. the device file: machine facts and the manifest; keys of the old setup are kept, so it can still be restored
+  // 4. the device file: machine facts and the manifest
   const nextDevice = {
     ...device, workRoot: work, ...(vault ? { vault } : {}), toolsFound: found, clis, projects,
     models: setup.deviceModels, mcpSynced: Object.keys(servers), manifest: next,
@@ -736,7 +693,8 @@ export function install(opts = {}) {
   for (const w of warnings) log(`warning: ${w}`);
   if (missing.length) log(`not installed (optional): ${missing.join(', ')}`);
   if (changes.length && !dry) log('Start a new chat in each tool so it loads the new files; Claude Code asks once to approve the servers in .mcp.json.');
-  return { changes, warnings, tools, vault };
+  // drift: what --check fails on; the device file alone also changes with the shell's PATH or a new project folder
+  return { changes, drift: changes.filter((c) => c !== `write ${deviceFile}`), warnings, tools, vault };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -749,5 +707,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     else if (args[i] === '--vault' && args[i + 1]) opts.vault = resolve(args[++i]);
     else { console.error('usage: node install.mjs [--work <folder>] [--vault <folder>] [--dry-run | --check]'); process.exit(1); }
   }
-  try { if (install(opts).changes.length && opts.check) process.exitCode = 1; } catch (e) { console.error(e.message); process.exitCode = 1; }
+  try { if (install(opts).drift.length && opts.check) process.exitCode = 1; } catch (e) { console.error(e.message); process.exitCode = 1; }
 }

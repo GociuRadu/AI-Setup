@@ -13,9 +13,10 @@
     "improve": true
   },
   "agents": {
-    "tester": { "on": true, "tier": "fast", "effort": "medium" },
+    "tester": { "on": true, "tier": "fast", "effort": "low" },
     "researcher": { "on": true, "tier": "fast", "effort": "medium" },
     "reviewer": { "on": true, "tier": "balanced", "effort": "high" },
+    "security": { "on": true, "tier": "deep", "effort": "high" },
     "challenger": { "on": true, "tier": "deep", "effort": "high" }
   },
   "main": { "tier": "deep" },

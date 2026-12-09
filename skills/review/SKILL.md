@@ -1,7 +1,7 @@
 ---
 name: review
 description: "Looks at existing code in 4 modes: review (code review, PR, audit, security, bloat), bug (wrong result, duplicates, exception, failing test or load, bug report), analyze (explain or document code, a flow or folder), debt (list shortcuts). Chat first; HTML report when asked."
-argument-hint: "[review | bug | analyze | debt] <files, folder, symptom or question>"
+argument-hint: "[review | review security | bug | analyze | debt] <files, folder, symptom or question>"
 ---
 # Review
 
@@ -12,12 +12,14 @@ Named in the request, else from the words; unclear: `review`.
 
 | Mode | Work | Verdict |
 |---|---|---|
-| `review` | Scope: the named files, else `git diff HEAD` (on a branch also `<main>...HEAD`); verify the ref resolves and the diff is non-empty before spawning `reviewer`. Check two separate axes so a pass on one never hides a fail on the other: **Code** (test diffs first, callers, bugs, security, scale, lean) and **Spec/Goal** (matches the plan/ticket/goal; say "no spec available" rather than inventing requirements). Run no suites unless asked (`tester` when you do). Large change (10+ code files) or folder audit: one `researcher` per area, then `reviewer`; verify every finding yourself. `security`: only that area. | `ready` / `fix first` |
+| `review` | Scope: the named files, else `git diff HEAD` (on a branch also `<main>...HEAD`); verify the ref resolves and the diff is non-empty before spawning `reviewer`, which judges the Code and Spec/Goal axes separately; give it the plan, ticket or goal when one exists. Run no suites unless asked (`tester` when you do). Large change (10+ code files) or folder audit: one `researcher` per area, then `reviewer`. **Security** only when the user asks (`/review security` or the word security): the `security` helper on the same scope; asked for security alone, skip `reviewer`. Before showing a Must fix or High finding, re-read its lines yourself and drop what does not hold. | `ready` / `fix first` / `needs your decision` |
 | `bug` | The steps below. | `cause proven` / `unproven` / `fixed` |
 | `analyze` | Read code, tests and config; wide scope: one `researcher` per area. Facts only as far as evidence goes; unverified: **U** and what would confirm it. | none |
 | `debt` | List every `shortcut:` comment (a deliberate shortcut that names its limit) with the command below. One table row per marker: path:line, limit, upgrade trigger; no trigger named: `no-trigger`. Chat only. | `<N> markers, <M> with no trigger` |
 
 `debt` command, run in the project repo: `git grep --no-index --exclude-standard -nE "(#|//|--|/[*]) ?shortcut:"`
+
+**Open review** (shared by every tool and by `/handoff`): after a `fix first` verdict from `reviewer` or `security`, you write its Must fix and Should fix findings to `<project>/docs/ai/reports/open-review-<branch or topic>.md` as `| # | Finding | Where | Status |` and links it under Open work in `context.md`. A later review of the same scope gives that file to the helpers and updates each Status (`fixed` / `not fixed`); once all are fixed, set the file's first line to `Closed <date>` and remove its `context.md` line.
 
 ## Bug
 1. **Contain:** bad data still flowing on PRODUCTION: first propose containment (pause the trigger or job) for the user to run.
@@ -32,7 +34,7 @@ Every finding has a concrete case ("this input gives this wrong result") and `pa
 ## Output
 **Chat first:** verdict or answer in line 1, then the top findings numbered across levels (so the user can say "fix 2 and 5"), at most 3 unless asked for all, then the report path.
 
-**Report** only when explicitly asked, for a folder audit, or a proven bug: built per [report.md](report.md). Branch, PR and status reviews stay in chat unless asked for a report. `<skill dir>` is the folder holding this file (`.claude/skills/review`, `.github/skills/review` or `.kiro/skills/review`).
+**Report** on request, and by default for a folder audit or a proven bug: built per [report.md](report.md). Branch, PR and status reviews stay in chat unless asked for a report. `<skill dir>` is the folder holding this file (`.claude/skills/review`, `.github/skills/review` or `.kiro/skills/review`).
 
 | Mode | Sections, in order | Picture |
 |---|---|---|
