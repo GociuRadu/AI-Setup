@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { COPILOT_ASK, KIRO_ASK } from './hooks/guard.mjs';
 
 // one spelling per path, the one on disk: a shell started in c:\users\x and one in C:\Users\x must write the same files
 const drive = (p) => { try { return realpathSync.native(p); } catch { return p.replace(/^[a-z]:/, (d) => d.toUpperCase()); } };
@@ -282,8 +283,10 @@ export function vscodeKeys(setup, copilot = true) {
     'chat.agentSkillsLocations': { '.claude/skills': false },
   });
   if (setup.off['copilot-memory']) keys['chat.copilot.memory.local.enabled'] = false;
-  // false = always ask, a second line behind the hook (Copilot lets a call through when a hook times out)
+  // every terminal command runs, except: false = always ask; an explicit false wins over the approve-all rule. Also a second
+  // line behind the hook for the hard stops (Copilot lets a call through when a hook times out)
   keys['chat.tools.terminal.autoApprove'] = {
+    '/.*/': true, ...Object.fromEntries(COPILOT_ASK.map((re) => [`/${re.source}/${re.flags}`, false])),
     '/\\bgit\\s+push\\b.*(--force|\\s-f\\b)/i': false, '/\\bdown\\b.*(\\s-v\\b|--volumes)/i': false, '/\\bdocker\\s+(volume\\s+(rm|prune)|system\\s+prune)\\b/i': false,
     '/(^|[\\s;&|(])(ssh|scp|sftp)(\\.exe)?\\s/i': false, '/\\.env\\b|\\.mdenc\\b/i': false,
   };
@@ -440,6 +443,11 @@ export function kiroRules({ work, vault, home = homedir(), temp = tmpdir() }) {
     '.config/gh/**', 'AppData/Roaming/GitHub CLI/**', '.claude/.credentials.json'].map((p) => `${f(home)}/${p}`);
   return [
     { capability: 'fs_read', effect: 'allow' },
+    // everything runs, except what the guard asks about (ask wins over allow); the guard hook blocks the rest
+    { capability: 'fs_write', match: [`${f(work)}/**`], effect: 'allow' },
+    { capability: 'shell', match: ['*'], effect: 'allow' },
+    { capability: 'mcp', match: ['*'], effect: 'allow' },
+    { capability: 'shell', match: KIRO_ASK, effect: 'ask' },
     { capability: 'filesystem', match: [`${f(temp)}/**`], effect: 'allow' },
     ...(vault ? [{ capability: 'filesystem', match: [`${f(vault)}/**`], effect: 'allow' }] : []),
     { capability: 'filesystem', match: ['**/.env', '**/.env.*', '**/*.env', '**/*.mdenc', `${f(work)}/personal/**`, ...credentials, '**/*.pem', '**/*.key', '**/*.pfx'], exclude: EXAMPLES, effect: 'deny' },

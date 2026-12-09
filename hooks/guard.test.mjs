@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tmpdir, homedir } from 'node:os';
-import { decide, patchFiles } from './guard.mjs';
+import { decide, patchFiles, nativeAsk, COPILOT_ASK } from './guard.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'guard-'));
 writeFileSync(join(dir, 'read.sql'), 'SELECT TOP 10 item_id, name FROM dbo.item WHERE updated_at > @d;');
@@ -32,22 +32,34 @@ const win = (rows) => (process.platform === 'win32' ? rows : []);
 const patch = (body) => ({ input: `*** Begin Patch\n${body}\n*** End Patch` });
 
 const cases = [
-  // writing SQL: inline, piped, from a script or a variable, statement verbs, tools that write databases
-  ...sh(D, 'sqlcmd -S dev-sql -Q "DELETE FROM dbo.item"', 'sqlcmd -S localhost -Q "CREATE TABLE dbo.t (id INT)"', 'docker exec db sqlcmd -Q "TRUNCATE TABLE stg.item"',
+  // writing SQL: inline, piped, from a script or a variable, statement verbs, tools that write databases; on a local or
+  // DEV server it asks, on any other or an unknown one it is blocked
+  ...sh(A, 'sqlcmd -S dev-sql -Q "DELETE FROM dbo.item"', 'sqlcmd -S localhost -Q "CREATE TABLE dbo.t (id INT)"', 'docker exec db sqlcmd -Q "TRUNCATE TABLE stg.item"',
     'sqlcmd -S dev-sql -Q "SELECT item_id INTO dbo.copy FROM dbo.item"', 'sqlcmd -S dev-sql -Q "EXEC dbo.Item_Publish"', 'sqlcmd -S dev-sql -i write.sql', 'sqlcmd -S dev-sql -iwrite.sql',
     'sqlcmd -S dev-sql -i missing.sql', 'bcp dbo.item in data.csv -S dev-sql -c', 'psql -h dev -c "drop table x"', 'pwsh -c "Invoke-Sqlcmd -ServerInstance dev -Query \'UPDATE dbo.item SET a=1\'"',
-    'python -c "import pyodbc; pyodbc.connect(cs).execute(\'DELETE FROM t\')"', 'Get-Content w.sql | sqlcmd -S dev', 'cat w.sql | psql', 'sqlcmd -Q "$(cat w.sql)"', 'mysql -e "source w.sql"',
-    'sqlite3 app.db ".read w.sql"', 'psql -c "\\i w.sql"', 'mysql app < dump.dump', 'pg_restore -d app dump.backup', 'sqlpackage /Action:Publish /SourceFile:app.dacpac', 'dotnet ef database update',
-    'alembic upgrade head', 'node -e "require(\'mssql\').query(\'DROP TABLE t\')"', 'cd sub && sqlcmd -S dev -Q "DELETE FROM t"', 'sqlcmd -S dev -Q "SELECT 1; DELETE FROM dbo.t"',
-    'psql -c "select 1; drop table x"', 'sqlcmd -Q "SELECT 1\nGO\nDELETE FROM t"', '$q = "DELETE FROM dbo.t"; Invoke-Sqlcmd -Query $q', 'sqlcmd -S dev -Q %Q%', 'psql -c "$SQL"',
+    'Get-Content w.sql | sqlcmd -S dev', 'sqlite3 app.db ".read w.sql"', 'cd sub && sqlcmd -S dev -Q "DELETE FROM t"', 'sqlcmd -S dev -Q "SELECT 1; DELETE FROM dbo.t"', 'sqlcmd -S dev -Q %Q%',
+    'sqlite3 db "PRAGMA writable_schema=1"', 'sqlcmd -S tcp:localhost,1433 -Q "DELETE FROM t"', 'sqlcmd -S "(localdb)\\MSSQLLocalDB" -Q "DROP TABLE t"', 'sqlcmd -S .\\SQLEXPRESS -h -1 -Q "DELETE FROM t"',
+    'psql "postgresql://app@localhost:5432/app" -c "drop table x"', 'psql -h sql.dev.example.com -c "drop table x"', 'docker compose exec db psql -U app -c "TRUNCATE t"'),
+  ...sh(D, 'python -c "import pyodbc; pyodbc.connect(cs).execute(\'DELETE FROM t\')"', 'cat w.sql | psql', 'sqlcmd -Q "$(cat w.sql)"', 'mysql -e "source w.sql"',
+    'psql -c "\\i w.sql"', 'mysql app < dump.dump', 'pg_restore -d app dump.backup', 'sqlpackage /Action:Publish /SourceFile:app.dacpac', 'dotnet ef database update',
+    'alembic upgrade head', 'node -e "require(\'mssql\').query(\'DROP TABLE t\')"',
+    'psql -c "select 1; drop table x"', 'sqlcmd -Q "SELECT 1\nGO\nDELETE FROM t"', '$q = "DELETE FROM dbo.t"; Invoke-Sqlcmd -Query $q', 'psql -c "$SQL"',
     'Invoke-Sqlcmd -InputFile $f', 'psql -c "CALL purge()"', "psql -c \"COPY t FROM 'f'\"", 'psql -c "VACUUM"', 'mysql -e "SET GLOBAL x=1"', 'mysql -e "LOCK TABLES t WRITE"',
-    'mysql -e "RENAME TABLE a TO b"', 'sqlcmd -Q "KILL 55"', 'sqlcmd -Q "SHUTDOWN"', 'sqlcmd -Q "ENABLE TRIGGER t ON x"', 'sqlite3 db "PRAGMA writable_schema=1"'),
+    'mysql -e "RENAME TABLE a TO b"', 'sqlcmd -Q "KILL 55"', 'sqlcmd -Q "SHUTDOWN"', 'sqlcmd -Q "ENABLE TRIGGER t ON x"', 'sqlcmd -S prod-sql -Q "DELETE FROM t"',
+    'sqlcmd -S sql01.example.com -Q "DELETE FROM t"', 'sqlcmd -S dev-prod-sql -Q "DELETE FROM t"', 'psql "postgresql://app@db.example.com/app" -c "drop table x"',
+    'sqlcmd -S localhost -S prod-sql -Q "DELETE FROM t"', 'docker exec db sqlcmd -S prod-sql -Q "DELETE FROM t"', 'devtool && sqlcmd -S devops -Q "DELETE FROM t"'),
+  ...sh(/on a server that is not local or DEV/, 'sqlcmd -S prod-sql -Q "DELETE FROM t"'), ...sh(/on a DEV database, and requires approval/, 'sqlcmd -S dev-sql -Q "DELETE FROM t"'),
   ...sh(N, 'sqlcmd -S dev-sql -d app -Q "SELECT TOP 10 item_id, updated_at FROM dbo.item"', 'sqlcmd -S dev-sql -Q "SELECT session_id, wait_type FROM sys.dm_exec_requests"',
     'docker exec db /opt/mssql-tools18/bin/sqlcmd -Q "SELECT COUNT_BIG(*) FROM dbo.item_deleted_log"', 'docker exec -i db sqlcmd -Q "SELECT 1"', 'sqlcmd -S dev-sql -i read.sql',
     'sqlcmd -S update-db01 -Q "SELECT 1" -o into.txt', 'bcp "SELECT item_id FROM dbo.item" queryout out.csv -S dev-sql -c', 'mysql -f -e "SELECT 1"',
     'Invoke-Sqlcmd -ServerInstance $srv -Query "SELECT 1"', 'sqlcmd -S dev -Q "SELECT item_id FROM dbo.item" -o "C:/out/into.txt"', 'sqlcmd -Q "SET NOCOUNT ON; SELECT 1"',
     'sqlite3 db "PRAGMA table_info(t)"', "psql -c \"SELECT replace(name, 'a', 'b') FROM t\"", "sqlcmd -Q \"SELECT name FROM sys.tables WHERE name LIKE '%copy%'\"",
-    'grep -rn "INSERT INTO" src/', 'grep -i sqlcmd README.md', 'sls "DELETE FROM t" sqlcmd.md', 'egrep "DROP TABLE" psql.md', 'git commit -m "Create psql helper"'),
+    'grep -rn "INSERT INTO" src/', 'grep -i sqlcmd README.md', 'sls "DELETE FROM t" sqlcmd.md', 'egrep "DROP TABLE" psql.md', 'git commit -m "Create psql helper"',
+    'grep -n "push\\|sqlcmd\\|DELETE" a.md', 'git commit -m "pipe x | psql -c DROP"'),
+  ...sh(D, 'bash -c "cat w.sql | sqlcmd -S prod"', 'grep -c x a.md | sqlcmd -S prod -Q "DELETE FROM t"',
+    'Invoke-DbaQuery -SqlInstance localhost,prod-sql -Query "DELETE FROM t"', 'Invoke-Sqlcmd -ServerInstance \'localhost\',\'prod-b\' -Query "DELETE FROM t"',
+    'psql "host=localhost hostaddr=10.1.2.3" -c "DELETE FROM t"'),
+  ...sh(A, '/bin/rm -rf /home/u/x', 'unlink a.txt', '\\rm a.txt', 'git config alias.pp push'), ...sh(N, 'git config --get alias.st'),
 
   // hard stops: force-push, Docker volumes, production compose files, release scripts, SSH, behind any prefix or wrapper
   ...sh(D, 'git push --force origin main', 'git push -f', 'git push origin +main', 'git push --force-with-lease', 'git push -uf origin main', 'git -C code push --force origin main',
@@ -65,7 +77,7 @@ const cases = [
     'git commit --no-verif -m x', 'GIT_CONFIG_GLOBAL=/dev/null git commit -m x', 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x git commit',
     "git -c alias.c='commit -n' c", 'git -c alias.c=commit\\ -n c', "git config alias.c 'commit -n'", 'git config alias.ci "commit --no-verify"'),
   ...sh(N, 'git commit -m "add -n and --no-verify to the docs"', 'git commit --amend --no-edit', 'git config --get core.hooksPath', 'git config core.hooksPath', 'git log -n 5',
-    "git config alias.st 'status -sb'", 'git commit --no-verbose -m x'),
+    'git commit --no-verbose -m x'), ...sh(A, "git config alias.st 'status -sb'"),
   // MCP hard stops, by tool name
   ...['mcp_hostinger_execute', 'mcp_hostinger-mcp_multi-execute', 'mcp_hostinger_execute_site_tool', 'mcp_atlassian-mcp_executeDestructive', 'mcp__claude_ai_Atlassian_MCP__executeDestructive'].map((t) => [D, t, {}]),
   ...sh(N, 'npm test', 'git status', 'git commit -m "docs: explain docker compose down -v and ssh"', 'docker compose -p app_test up -d', 'docker compose --env-file local.env up -d',
@@ -99,7 +111,7 @@ const cases = [
   ...on(N, 'Write', { filePath: 'c:/Outside/x.txt' }),
   // Copilot apply_patch: the files it names are checked like any other path
   ...on(D, 'apply_patch', patch('*** Update File: code/.env\n@@\n-a\n+b'), patch('*** Add File: personal/x.md\n+x')),
-  ...on(N, 'apply_patch', patch('*** Update File: src/a.py\n@@\n-a\n+b'), patch('*** Delete File: src/old.py')),
+  ...on(N, 'apply_patch', patch('*** Update File: src/a.py\n@@\n-a\n+b')), ...on(A, 'apply_patch', patch('*** Delete File: src/old.py')),
   [/outside the workspace/, 'apply_patch', patch(`*** Delete File: ${join(homedir(), 'zz-outside.txt')}`)],
 
   // installed guard and hook files: protected from writes, edits and deletes; reads and editing AI-Setup/ stay open
@@ -122,25 +134,26 @@ const cases = [
   ...['mcp__hostinger-dns__updateRecord', 'mcp_hostinger_vps_restart'].map((t) => [D, t, {}]),
   ...sh(N, 'echo "npm publish"', 'grep -rn run_notebook.py docs/', 'git add local/run_notebook.py', 'npm run build'),
 
-  // asks, only what is rare and cannot be undone: Git that loses uncommitted work, wide or outside deletes, deleting and
-  // sending MCP tools
+  // asks, only what publishes or cannot be undone: pushes, branch deletes, Git that loses uncommitted work, every delete
+  // outside the temp folder, deleting and sending MCP tools
   ...win(sh(A, 'Remove-Item -Recurse -Force .\\Shop', 'rm C:/Users/x/notes.txt', 'rm "C:/Users/x/my notes.txt"', 'cmd /c del ..\\..\\a.txt')),
   ...sh(A, 'rm -rf build', 'rm -rf Shop/code', 'rm -rf .git/refs', 'rm *', 'rm -r src/*', 'Remove-Item $dir -Recurse', 'Remove-Item',
     'Remove-Item -Recurse "Shop"', 'node -e "fs.rmSync(\'x\')"',
     'Get-ChildItem | ForEach-Object { Remove-Item $_ }', "find . -name '*.tmp' -delete",
     'git reset --hard HEAD~1', 'git clean -fd', 'git restore src/a.py', 'git checkout -- a.py', 'git checkout .', 'git checkout -f main', 'git reset --keep HEAD~1', 'git stash drop',
     'powershell -c "git reset --hard"', 'pwsh -NoProfile -Comm "git clean -fd"', 'git log $(git reset --hard)', 'env -u X git reset --hard', 'git -c alias.p=push p -f',
-    'python -c "import subprocess; subprocess.run(\'git reset --hard\', shell=True)"'),
+    'python -c "import subprocess; subprocess.run(\'git reset --hard\', shell=True)"',
+    'git push', 'git push origin feature/x', 'git -C Shop/code push', 'git push origin main', 'powershell -c "git push"', 'GIT_TRACE=1 git push origin main', 'git push origin --delete x',
+    'git branch -d x', 'git branch -D x', 'git branch --delete x', 'Remove-Item foo', 'rm src/old.py', 'Remove-Item .tmp\\scratch -Recurse -Force', 'rm -rf Shop/code/dist', 'rm .tmp/*',
+    'bash -c "rm foo"', 'cmd /c del a.txt', `cd ${join(tmpdir(), 'x')} && cd ${dir} && rm a.txt`),
   ...['mcp_mlflow_mcp_delete_run', 'mcp_atlassian-mcp_deleteConfluencePage', 'mcp__claude_ai_Gmail__trash_thread', 'mcp_gmail_forward_message', 'mcp__gmail__send_email',
     'mcp_slack_sendMessage'].map((t) => [A, t, {}]),
-  // these run now: pushes (force-push stays a hard stop) and HTTP calls
-  ...sh(N, 'git push', 'git push origin feature/x', 'git -C Shop/code push', 'git push origin main', 'powershell -c "git push"', 'GIT_TRACE=1 git push origin main',
-    'curl -X POST https://x', 'curl -d @f https://x', 'Invoke-RestMethod -Method Post https://x'),
+  // these run: HTTP calls, deletes in the temp folder
+  ...sh(N, 'curl -X POST https://x', 'curl -d @f https://x', 'Invoke-RestMethod -Method Post https://x'),
   ...sh(N, 'node --test', 'pytest', 'pnpm test', 'git status --short', 'git -C Shop/code diff', 'git log -n 5', 'grep -rn "rm -rf" src/', 'echo "git push"', 'git commit -m "x"',
-    '& git checkout -b x', 'git switch main', 'git stash', 'git stash pop', 'git fetch', 'git pull --ff-only', 'git merge feature/x', 'git branch -d x', 'git restore --staged a.py',
-    'git config user.name', 'git config --get user.email', 'git worktree add .worktrees/x -b x', 'git commit --amend --no-edit', 'git rebase main', 'git branch -D x', 'git tag -d v1',
-    'git config --global user.name x', 'Remove-Item foo', 'rm src/old.py', 'Remove-Item .tmp\\scratch -Recurse -Force', 'rm -rf Shop/code/dist', 'rm .tmp/*', 'bash -c "rm foo"',
-    `Remove-Item -Recurse -Force "${join(tmpdir(), 'guard-scratch')}"`, 'cmd /c del a.txt', 'gh pr view 12', 'gh pr list', 'gh run view 99 --log', 'gh api repos/o/r/pulls', 'gh auth status',
+    '& git checkout -b x', 'git switch main', 'git stash', 'git stash pop', 'git fetch', 'git pull --ff-only', 'git merge feature/x', 'git branch -m old new', 'git restore --staged a.py',
+    'git config user.name', 'git config --get user.email', 'git worktree add .worktrees/x -b x', 'git commit --amend --no-edit', 'git rebase main', 'git branch --show-current', 'git tag -d v1',
+    'git config --global user.name x', `Remove-Item -Recurse -Force "${join(tmpdir(), 'guard-scratch')}"`, `cd ${dir} && rm "${join(tmpdir(), 'a.txt')}"`, 'gh pr view 12', 'gh pr list', 'gh run view 99 --log', 'gh api repos/o/r/pulls', 'gh auth status',
     'gh pr create', 'gh issue comment 3 -b ok', 'gh api -X POST repos/o/r/issues', 'curl https://x', 'curl -fsSL https://x -o a.json', 'Invoke-RestMethod https://x', 'iwr -Method Get https://x',
     'curl -X POST http://localhost:8000/api/items -d @a.json', 'Invoke-RestMethod -Method Post http://127.0.0.1:5000/x', 'docker run --rm alpine echo ok', 'echo "git push -f"',
     'grep "git push -f" x', 'git -P log -n 5', 'GIT_TRACE=1 git status', 'env NODE_ENV=test node --test', 'git push-helper', 'python -c "print(\'hello\')"',
@@ -181,7 +194,7 @@ const cases = [
   ...sh(/force-push is a hard stop/, '& git push -f', 'powershell -Command "git push --force"', 'bash -c "git push --force"'),
   ...sh(/SSH to a server is a hard stop/, 'cd x & ssh user@host'),
   ...sh(/git reset can discard uncommitted work/, 'command git reset --hard'),
-  ...sh(/deleting a whole project, repo or the workspace/, 'echo a & rm -rf x'),
+  ...sh(/deleting files requires approval/, 'echo a & rm -rf x'), ...sh(/git push publishes commits/, 'git push'),
   [/^Blocked: this MCP tool is a hard stop/, 'mcp__atlassian__executeDestructive', {}],
 ];
 
@@ -220,14 +233,33 @@ test('Claude Code hook: deny exits 2, ask is JSON, a safe call prints nothing; i
   assert.equal(raw('not json').status, 2);
 });
 
-test('Kiro hook: deny and ask both exit 2 with the reason on stderr (a Kiro rule can approve an ask unseen)', () => {
-  const deny = run('kiro', { hook_event_name: 'PreToolUse', tool_name: 'shell', tool_input: { command: 'docker volume rm data' }, cwd: dir });
+test('Kiro hook: deny exits 2 with the reason on stderr; an ask passes only when a Kiro ask rule prompts for it', () => {
+  const kiro = (tool_name, tool_input) => run('kiro', { hook_event_name: 'PreToolUse', tool_name, tool_input, cwd: dir });
+  const deny = kiro('shell', { command: 'docker volume rm data' });
   assert.equal(deny.status, 2);
   assert.match(deny.stderr.toString(), /Blocked: deleting Docker volumes/);
-  const ask = run('kiro', { hook_event_name: 'PreToolUse', tool_name: 'execute_pwsh', tool_input: { command: 'git reset --hard' }, cwd: dir });
+  assert.equal(kiro('execute_pwsh', { command: 'git reset --hard' }).status, 0, 'Kiro asks itself');
+  assert.equal(kiro('shell', { command: 'git push origin main' }).status, 0, 'Kiro asks itself');
+  const ask = kiro('shell', { command: 'node -e "fs.rmSync(\'x\')"' });
   assert.equal(ask.status, 2);
-  assert.match(ask.stderr.toString(), /^Blocked in Kiro: git reset can discard uncommitted work .* Give the user the exact command/);
-  assert.equal(run('kiro', { tool_name: 'read', tool_input: { path: 'src/app.py' }, cwd: dir }).stdout.toString(), '');
+  assert.match(ask.stderr.toString(), /^Blocked in Kiro: deleting files from inline code .* Give the user the exact command/);
+  assert.equal(kiro('mcp_gmail_send_email', {}).status, 2, 'an MCP ask has no Kiro ask rule');
+  assert.equal(kiro('mcp_srv_delete_job', { command: 'git push' }).status, 2, 'a shell rule does not cover an MCP tool');
+  assert.equal(kiro('read', { path: 'src/app.py' }).stdout.toString(), '');
+});
+
+test('native ask rules cover what the guard asks in a shell, and leave ordinary commands alone', () => {
+  const asks = ['git push', 'git -C code push origin main', 'cd code && git push', 'git branch -D x', 'git branch --delete x', 'rm src/a.py', 'rm -rf build',
+    'Remove-Item -Recurse x', 'git reset --hard', 'git clean -fd', 'git checkout -- a.py', 'git stash drop', "find . -name '*.tmp' -delete"];
+  for (const c of asks) for (const tool of ['copilot', 'kiro']) assert.ok(nativeAsk(tool, c), `${tool}: ${c}`);
+  for (const c of ['sqlcmd -S localhost -Q "DELETE FROM t"', 'psql -h dev -c "drop table x"']) assert.ok(nativeAsk('copilot', c), c);
+  for (const c of ['/bin/rm -rf x', 'unlink a.txt', 'git config alias.pp push']) for (const tool of ['copilot', 'kiro']) assert.ok(nativeAsk(tool, c), `${tool}: ${c}`);
+  for (const c of ['git status', 'git commit -m "fix push"', 'npm run format', 'sqlcmd -S dev -Q "SELECT 1"', 'git checkout main', 'node --test'])
+    for (const tool of ['copilot', 'kiro']) assert.ok(!nativeAsk(tool, c), `${tool}: ${c}`);
+  // Copilot matches each subcommand: a SQL word in another one does not make the rule fire
+  assert.ok(!nativeAsk('copilot', 'sqlcmd -S localhost -i w.sql && echo DROP'));
+  // every Copilot rule is a valid VS Code key: /source/flags
+  for (const re of COPILOT_ASK) assert.ok(new RegExp(re.source, re.flags) && !re.source.includes('/'));
 });
 
 test('Copilot hook: the decision top-level (Copilot CLI) and in hookSpecificOutput (VS Code), {} to let the call through', () => {
@@ -240,6 +272,11 @@ test('Copilot hook: the decision top-level (Copilot CLI) and in hookSpecificOutp
   const ask = out({ hook_event_name: 'PreToolUse', tool_name: 'run_in_terminal', tool_input: { command: 'git clean -fd' }, cwd: dir });
   assert.equal(ask.hookSpecificOutput.permissionDecision, 'ask');
   assert.match(ask.hookSpecificOutput.permissionDecisionReason, /git clean can discard uncommitted work/);
+  // a terminal ask no Copilot `false` rule covers is blocked; an MCP ask stays an ask
+  const inline = out({ tool_name: 'run_in_terminal', tool_input: { command: 'node -e "fs.rmSync(\'x\')"' }, cwd: dir });
+  assert.equal(inline.hookSpecificOutput.permissionDecision, 'deny');
+  assert.match(inline.hookSpecificOutput.permissionDecisionReason, /^Blocked in Copilot: deleting files from inline code/);
+  assert.equal(out({ tool_name: 'mcp_gmail_send_email', tool_input: {}, cwd: dir }).hookSpecificOutput.permissionDecision, 'ask');
   assert.deepEqual(out({ toolName: 'view', toolArgs: JSON.stringify({ path: 'src/app.py' }), cwd: dir }), {});
 });
 
