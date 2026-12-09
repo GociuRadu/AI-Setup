@@ -107,10 +107,10 @@ Everything is in [setup.json](setup.json); rerun `node install.mjs` after a chan
 
 | Layer | What it does |
 |---|---|
-| Guard ([hooks/guard.mjs](hooks/guard.mjs)) | Runs before every tool call in all 3 tools. **Blocks** hard stops: SQL writes, PRODUCTION, force-push, secret files, `personal/`, encrypted notes, skipping Git hooks, edits to installed guard files, and what only you run (publishing, loaders, cloud CLIs, `gh` merges, releases). **Asks** before rare actions that cannot be undone: Git that loses uncommitted work, deletes outside the workspace, MCP deletes and sends. Kiro blocks those too. A guard failure blocks |
+| Guard ([hooks/guard.mjs](hooks/guard.mjs)) | Runs before every tool call in all 3 tools. **Blocks** hard stops: SQL writes on a server that is not local or DEV, PRODUCTION, force-push, secret files, `personal/`, encrypted notes, skipping Git hooks, edits to installed guard files, and what only you run (publishing, loaders, cloud CLIs, `gh` merges, releases). **Asks** before what publishes or cannot be undone: `git push`, branch deletes, deletes outside the temp folder, Git that loses uncommitted work, SQL writes on local or DEV, MCP deletes and sends. In Copilot's terminal and in Kiro, an ask the tool's own rules do not cover is blocked. A guard failure blocks |
 | Secret scan ([hooks/git/hook.sh](hooks/git/hook.sh)) | Refuses a commit whose staged changes hold a secret (gitleaks) in every repo on the device, then runs the repo's own hook. CI scans the whole history again |
-| Tool settings | Claude Code auto mode and deny rules, Copilot never-auto-approve rules, Kiro deny rules |
-| Rules | Databases read-only; every write is a draft with expected rows and a rollback |
+| Tool settings | Everything runs without a prompt except the guard's asks: Claude Code auto mode and deny rules; Copilot approve-all terminal rule plus `false` (ask) rules; Kiro allow rules plus shell `ask` and deny rules |
+| Rules | Databases read-only except approved writes on local or DEV, with expected rows and a rollback; elsewhere every write is a draft |
 | GitHub | A ruleset on `main` blocking force pushes and deletion, set once on github.com |
 
 The guard catches accidents; it is not a sandbox. It reads command text and file paths, so code that opens its own database connection is not seen. The full list of checks is the code and [hooks/guard.test.mjs](hooks/guard.test.mjs).

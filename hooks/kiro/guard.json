@@ -3,7 +3,7 @@
   "hooks": [
     {
       "name": "Guard tool calls",
-      "description": "Blocks hard stops, writing SQL, secret files, personal/, encrypted vault notes, a read of the whole vault, publishing, loaders, cloud CLIs, gh merges, releases and repo deletes, and Hostinger changes; in Kiro also blocks what other tools ask about (the user runs it): Git that loses uncommitted work, outside deletes, Personal/, MCP tools that delete, trash or send (.ai/hooks/guard.mjs).",
+      "description": "Blocks hard stops, writing SQL outside local and DEV, secret files, personal/, encrypted vault notes, a read of the whole vault, publishing, loaders, cloud CLIs, gh merges, releases and repo deletes, and Hostinger changes; leaves pushes, deletes and discarding Git to Kiro's own ask rules and blocks any other ask (the user runs it): Personal/, SQL writes, MCP tools that delete, trash or send (.ai/hooks/guard.mjs).",
       "trigger": "PreToolUse",
       "action": { "type": "command", "command": "node \"{{HOOK}}\"" },
       "timeout": 10

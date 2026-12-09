@@ -1,8 +1,8 @@
 // PreToolUse guard shared by Claude Code, GitHub Copilot and Kiro; a small fail-closed loader per tool (hooks/<tool>/hook.mjs)
 // turns its decision into that tool's output. decide(input) returns { decision: 'deny' | 'ask' | null, reason }.
 // Deny (only the user runs it):
-// - shell commands that send writing SQL (DML, DDL, EXEC, ...) through a database client, inline, piped or from a script,
-//   and tools that only write databases;
+// - shell commands that send writing SQL (DML, DDL, EXEC, ...) through a database client to a server that is not local or
+//   DEV (unknown counts as PRODUCTION), inline, piped or from a script, and tools that only write databases;
 // - hard stops: force-push, deleting Docker volumes, production compose files, release scripts, SSH, Hostinger anything
 //   but reads, Atlassian executeDestructive;
 // - run by the user only: data loaders, publishing, cloud CLIs, gh merges, repo deletes and releases;
@@ -12,14 +12,16 @@
 //   ~/.kiro/settings/permissions.yaml) against writes, edits or deletes (reads stay open; edit AI-Setup/ instead);
 // - encrypted .mdenc notes, by name, anywhere;
 // - a read of the whole Obsidian vault: the agent retries on one folder, so the user sees no prompt.
-// Ask, only what is rare and cannot be undone: Git that discards uncommitted work, deletes outside the workspace (the vault
-// included), of a whole project or of targets not known here, the vault's Personal folder, and MCP tools that delete,
-// trash or send. Everything else runs (git push, HTTP calls): an ask nobody reads protects nothing.
+// Ask, only what publishes or cannot be undone: git push, deleting a branch, Git that discards uncommitted work, any delete
+// outside the temp folder, writing SQL on a local or DEV server, the vault's Personal folder, and MCP tools that delete,
+// trash or send. Everything else runs (HTTP calls included): an ask nobody reads protects nothing.
+// Each tool's own rules approve everything else and ask for the shell commands in COPILOT_ASK / KIRO_ASK (install.mjs
+// writes them); the Copilot and Kiro loaders block an ask those rules do not cover, since their approve-all would let it run.
 // This guard catches accidents, it is not a sandbox. shortcut: matches command text and path arguments only (strings in
 // inline -c/-e code included); code that opens its own connection or builds a command at run time is not seen. A bypass
 // is fixed when an agent was seen using one (/improve), not for every one a review can think of.
 // Speed: every check is a regex on the call; the file system is touched only for paths a regex already picked out.
-import { readFileSync, existsSync, realpathSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, realpathSync } from 'node:fs';
 import { resolve, relative, isAbsolute, join, dirname, basename } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -220,29 +222,57 @@ export function check(command, cwd = process.cwd(), root = ROOT) {
     const cd = CD.exec(bare);
     if (cd) dir = resolve(dir, plain(cd[1].replace(/^["']|["']$/g, '')));
     if (WRITE_TOOL.test(part) && !SEARCH.test(part)) return 'this tool writes to a database';
-    if (!CLIENT.test(part)) continue;
-    const stages = part.split('|');
-    const clientAt = stages.findIndex((s) => CLIENT.test(s) && !SEARCH.test(s));
-    if (clientAt < 0) continue; // only mentions a client (git commit -m, grep)
-    if (clientAt > 0) return 'input piped into a database client';
-    const cmd = stages[clientAt];
-    if (/\$\(|`/.test(cmd)) return 'command substitution into a database client';
-    if (/\bsource\b|\.read\b|\\i\b/i.test(cmd)) return 'a script run from inside the client';
-    if (/\bbcp\b[^|;&]*\s(in|format)\s/i.test(cmd)) return 'bcp in writes to a database';
-    // query or script from a variable ($q, %Q%, @file): its text is set elsewhere and cannot be checked
-    if (/\s(-Q|-q|-Query|-c|--command|-e|--execute|-i|-f|-InputFile|--file)[=\s]*["']?[$%@]/i.test(cmd)) return 'query text in a variable cannot be checked';
-    // only the query text, so server names, paths and flags do not count
-    const query = cmd.replace(/\s-(o|OutputFile)\s+("[^"]*"|'[^']*')/gi, ''); // output paths are not SQL
-    const quoted = [...query.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]).join('\n');
-    if (writesSql(quoted)) return 'the command contains writing SQL';
-    for (const [, flagged, redirected] of cmd.matchAll(FILES)) {
-      const raw = flagged ?? redirected;
-      const file = resolve(dir, raw.replace(/^["']|["']$/g, ''));
-      if (!existsSync(file)) return `cannot read the SQL script ${raw} to check it`;
-      if (writesSql(readFileSync(file, 'utf8'))) return `the SQL script ${raw} contains writing SQL`;
-    }
+    const sql = sqlWrite(part, dir);
+    if (sql && !dbTarget(part)) return `${sql}, on a server that is not local or DEV`;
   }
   return null;
+}
+
+// why a command may write a database through a client, or null; local and DEV servers ask, others deny (dbTarget)
+function sqlWrite(part, dir) {
+  if (!CLIENT.test(part)) return null;
+  // a search or commit whose only | is quoted (grep "a\|sqlcmd") names a client as text
+  if (SEARCH.test(part) && !/\|/.test(part.replace(/"[^"]*"|'[^']*'/g, ''))) return null;
+  const stages = part.split('|');
+  const clientAt = stages.findIndex((s) => CLIENT.test(s) && !SEARCH.test(s));
+  if (clientAt < 0) return null; // only mentions a client (git commit -m, grep)
+  if (clientAt > 0) return 'input piped into a database client';
+  const cmd = stages[clientAt];
+  if (/\$\(|`/.test(cmd)) return 'command substitution into a database client';
+  if (/\bsource\b|\.read\b|\\i\b/i.test(cmd)) return 'a script run from inside the client';
+  if (/\bbcp\b[^|;&]*\s(in|format)\s/i.test(cmd)) return 'bcp in writes to a database';
+  // query or script from a variable ($q, %Q%, @file): its text is set elsewhere and cannot be checked
+  if (/\s(-Q|-q|-Query|-c|--command|-e|--execute|-i|-f|-InputFile|--file)[=\s]*["']?[$%@]/i.test(cmd)) return 'query text in a variable cannot be checked';
+  // only the query text, so server names, paths and flags do not count
+  const query = cmd.replace(/\s-(o|OutputFile)\s+("[^"]*"|'[^']*')/gi, ''); // output paths are not SQL
+  const quoted = [...query.matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]).join('\n');
+  if (writesSql(quoted)) return 'the command contains writing SQL';
+  for (const [, flagged, redirected] of cmd.matchAll(FILES)) {
+    const raw = flagged ?? redirected;
+    const file = resolve(dir, raw.replace(/^["']|["']$/g, ''));
+    if (!existsSync(file)) return `cannot read the SQL script ${raw} to check it`;
+    if (writesSql(readFileSync(file, 'utf8'))) return `the SQL script ${raw} contains writing SQL`;
+  }
+  return null;
+}
+// the servers a client command names: sqlcmd/bcp -S, psql/mysql -h, --host/--server/-ServerInstance/-SqlInstance,
+// Server=/Data Source=/Host= in a connection string, the host of a URL
+// a value runs to the next space and can list several servers (-SqlInstance a,'b')
+const HOST_FLAG = /\s-[Sh]\s+((?:"[^"]*"|'[^']*'|[^\s;'"|])+)/g;
+const HOST_NAMED = /(?:\s--?(?:host|hostaddr|server|ServerInstance|SqlInstance)[=\s]+|\b(?:Server|Data Source|Host|Hostaddr|Address|Addr)\s*=\s*|\b\w+:\/\/(?:[^@/\s"']*@)?)((?:"[^"]*"|'[^']*'|[^\s;'"/|)])+)/gi;
+const LOCAL_DB = /^(localhost|127\.0\.0\.1|::1|\[::1\]|\.|\(local\)|\(localdb\)|host\.docker\.internal)$/i;
+// shortcut: DEV is a `dev` part in the host name (dev-sql, sql.dev.x); add the project's DEV names if one has none
+const DEV_DB = (h) => /(^|[.\-_])dev\d*([.\-_]|$)/i.test(h) && !/(prod|prd|stag|uat|live)/i.test(h);
+// 'local' or 'dev' when every server a client command names is one, or none is named and the database is a file
+// (sqlite3, duckdb) or in a container on this machine (docker exec); else null: unknown counts as PRODUCTION
+function dbTarget(cmd) {
+  const hosts = [...cmd.matchAll(HOST_FLAG), ...cmd.matchAll(HOST_NAMED)].flatMap((m) => m[1].split(','))
+    .map((h) => h.trim().replace(/^["']|["']$/g, ''))
+    .filter((h) => h && !/^-|^\d+$/.test(h)) // sqlcmd -h -1 is a header setting, a lone number a port
+    .map((h) => h.replace(/^(tcp|np|lpc|admin):/i, '').replace(/:\d+$/, '').replace(/\\.*$/, ''));
+  if (!hosts.length) return /\b(sqlite3|duckdb)\b|\bdocker(\.exe)?\s+(compose\s+)?exec\b/i.test(cmd) ? 'local' : null;
+  if (hosts.every((h) => LOCAL_DB.test(h))) return 'local';
+  return hosts.every((h) => LOCAL_DB.test(h) || DEV_DB(h)) ? 'dev' : null;
 }
 
 // {a,b} groups into separate globs; globMatchesSecret tests whether a file glob can match a secret file name
@@ -348,8 +378,8 @@ const quoted = (s) => [...String(s).matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) =>
 const quotedDeep = (s) => { const one = quoted(s); return [...one, ...one.flatMap(quoted)]; };
 // git, its global options (those with a value first, then any --flag[=x] or -X such as -P), the subcommand and the rest
 const GIT = /^\s*git(?:\.exe)?((?:\s+(?:-C\s+(?:"[^"]+"|'[^']+'|\S+)|-c\s+\S+|--(?:git-dir|work-tree|namespace|exec-path|config-env|super-prefix)[=\s]\S+|--[\w-]+(?:=\S+)?|-[A-Za-z]))*)\s+([\w-]+)(.*)$/i;
-// local Git that discards uncommitted work, which Git cannot bring back; history changes (rebase, branch -D, tag -d) run,
-// because the reflog undoes them and publishing a rewrite needs a force-push (a hard stop)
+// local Git that discards uncommitted work, which Git cannot bring back; history changes (rebase, tag -d) run, because the
+// reflog undoes them and publishing a rewrite needs a force-push (a hard stop)
 const GIT_DISCARD = {
   reset: (r) => /\s--(hard|merge|keep)\b/.test(r),
   clean: (r) => !/\s(-n|--dry-run)\b/.test(r),
@@ -382,31 +412,24 @@ function gitAsk(stage) {
   const sub = m[2].toLowerCase(), rest = m[3];
   // `git -c alias.p=push p -f`: an alias set on the command line can stand for any command
   if (/(^|\s)-c\s+["']?alias\./i.test(m[1])) return 'a git alias set on the command line can run anything and requires approval';
+  if (sub === 'push') return 'git push publishes commits and requires approval';
+  // shortcut: an alias the user set earlier (git p = push) is not seen; only writing a new one asks
+  if (sub === 'config' && /\balias\./i.test(rest) && !/\s--(get|get-all|get-regexp|list)\b/.test(rest)) return 'a git alias can run anything and requires approval';
+  if (sub === 'branch' && /\s(-[a-zA-Z]*[dD][a-zA-Z]*|--delete)(?=\s|$)/.test(rest)) return 'deleting a branch requires approval';
   return GIT_DISCARD[sub]?.(rest) ? `git ${sub} can discard uncommitted work and requires approval` : null;
 }
 
-const DELETE_CMD = /^\s*(rm|del|erase|rmdir|rd|ri|Remove-Item|Clear-Content|Clear-Item)(\.exe)?(\s|$)/i;
+const DELETE_CMD = /^\s*(rm|del|erase|rmdir|rd|ri|unlink|shred|Remove-Item|Clear-Content|Clear-Item)(\.exe)?(\s|$)/i;
 // deletes that are not the first word: PowerShell blocks, xargs rm, find -delete; their targets are not known here
 const DELETE_ANY = /\b(Remove-Item|Clear-Content|Clear-Item)\b|\bxargs\b.*\b(rm|del|rmdir)\b|\bfind\b.*\s-delete\b/i;
 const DELETE_INLINE = /\b(rmSync|rmdirSync|unlinkSync|fs\.rm|promises\.rm|shutil\.rmtree|os\.(remove|unlink|rmdir))\b|\.unlink\s*\(|\[(?:System\.)?IO\.(?:File|Directory)\]::Delete/i;
-// -r, -rf, -R; a PowerShell -Word parameter (-Force, -Recurse) is not a short flag, so -Recurse is matched on its own
-const recursive = (s) => /\s-(?![A-Z][a-z]{2})[a-zA-Z]*[rR][a-zA-Z]*(?=\s|$)/.test(s) || /\s-Recurse\b|\s\/s(?=\s|$)/i.test(s);
-const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 const inTemp = (p) => { const r = relative(real(tmpdir()), real(p)); return r !== '' && !outside(r); };
-// a delete of these paths asks when it reaches outside the workspace (the vault too; the temp folder is fine), a whole
-// project, repo or .git, or a wildcard at the top level or in a recursive delete
-function deleteTargetsAsk(targets, deep, cwd, root) {
+// a delete asks unless every path is in the temp folder (and not in the workspace)
+function deleteTargetsAsk(targets, cwd, root) {
   for (const t of targets) {
     const full = resolve(cwd, plain(t));
-    const rel = relative(real(root), real(full)).replace(/\\/g, '/');
-    if (outside(rel)) {
-      if (inTemp(full)) continue;
-      return 'deleting files outside the workspace requires approval';
-    }
-    const wild = /[*?[]/.test(t);
-    if ((deep || isDir(full)) && (rel === '' || !rel.includes('/') || /(^|\/)code$/i.test(rel))) return 'deleting a whole project, repo or the workspace requires approval';
-    if (/(^|\/)\.git(\/|$)/i.test(rel)) return 'deleting inside .git requires approval';
-    if (wild && (deep || !rel.includes('/'))) return 'a wildcard delete this wide requires approval';
+    if (!outside(relative(real(root), real(full)))) return 'deleting files requires approval';
+    if (!inTemp(full)) return 'deleting files outside the workspace requires approval';
   }
   return null;
 }
@@ -425,7 +448,7 @@ function deleteAsk(stage, cwd, root) {
     if (!/^-/.test(words[i]) && !/^\/[a-z]$/i.test(words[i])) targets.push(words[i]);
   }
   if (!targets.length || targets.some((t) => /[$%`{]/.test(plain(t)))) return 'deleting files whose path is set elsewhere requires approval';
-  return deleteTargetsAsk(targets, recursive(stage), cwd, root);
+  return deleteTargetsAsk(targets, cwd, root);
 }
 
 // run by the user only (denied): rare for an agent, and each can reach shared or production systems
@@ -440,18 +463,24 @@ const USER_ONLY = [
 
 // one shell command; `$( ... )` inside it is checked as its own command
 function shellAsk(command, cwd, root) {
+  let dir = cwd;
   for (const part of parts(command)) {
     for (const [, inner] of part.matchAll(/\$\(([^()]*)\)/g)) {
-      const r = shellAsk(inner, cwd, root);
+      const r = shellAsk(inner, dir, root);
       if (r) return r;
     }
+    // check() has already denied writing SQL on any other server
+    const sql = sqlWrite(part, dir);
+    if (sql && dbTarget(part)) return `${sql}, on a ${dbTarget(part) === 'local' ? 'local' : 'DEV'} database, and requires approval`;
+    const cd = CD.exec(part.replace(WRAPPERS, ''));
+    if (cd) dir = resolve(dir, plain(cd[1].replace(/^["']|["']$/g, '')));
     for (const s of part.split('|')) {
       const stage = s.replace(WRAPPERS, '');
       if (PRINT.test(stage)) continue;
-      if (INLINE.test(stage)) for (const q of quotedDeep(stage)) { const r = shellAsk(q, cwd, root); if (r) return r; }
+      if (INLINE.test(stage)) for (const q of quotedDeep(stage)) { const r = shellAsk(q, dir, root); if (r) return r; }
       const git = gitAsk(stage);
       if (git) return git;
-      if (DELETE_CMD.test(stage)) { const d = deleteAsk(stage, cwd, root); if (d) return d; }
+      if (DELETE_CMD.test(bareCmd(s))) { const d = deleteAsk(bareCmd(s), dir, root); if (d) return d; }
       else if (DELETE_ANY.test(stage)) return 'deleting files through a pipe or block requires approval';
       if (DELETE_INLINE.test(part)) return 'deleting files from inline code requires approval';
     }
@@ -480,7 +509,7 @@ export function checkAsk(command, args = {}, cwd = process.cwd(), root = ROOT, t
   const name = String(toolName);
   const patchDeletes = Object.values(args ?? {}).filter((v) => typeof v === 'string').flatMap(patchFiles).filter((f) => f.op === 'delete').map((f) => f.path);
   const deletes = [...patchDeletes, ...(DELETE_TOOL.test(name) ? filePaths(args, name) : [])];
-  if (deletes.length) { const d = deleteTargetsAsk(deletes, false, cwd, root); if (d) return d; }
+  if (deletes.length) { const d = deleteTargetsAsk(deletes, cwd, root); if (d) return d; }
   const v = vaultPaths(args, cwd, root, name);
   if (v === 'personal') return PERSONAL;
   if (v === 'whole') return WHOLE;
@@ -489,12 +518,48 @@ export function checkAsk(command, args = {}, cwd = process.cwd(), root = ROOT, t
   return null;
 }
 
+// The shell commands each tool's own approval rules ask about, over an approve-all rule (install.mjs writes them):
+// Copilot's chat.tools.terminal.autoApprove `false` rules (a JavaScript regex per subcommand) and Kiro's shell `ask`
+// rules (globs, * only). A guard ask is left to that prompt only when one of these matches; the loaders block any other.
+// Wider than the guard on purpose (Copilot also asks before a temp delete), never narrower.
+const GIT_RUNS = String.raw`(?:^|[;&|("'])\s*git(?:\.exe)?(?:\s+(?:-C\s+\S+|-c\s+\S+|--?[\w-]+(?:=\S+)?))*\s+`;
+export const COPILOT_ASK = [
+  `${GIT_RUNS}push\\b`,
+  `${GIT_RUNS}branch\\b.*\\s(-[a-zA-Z]*[dD][a-zA-Z]*|--delete)(\\s|$)`,
+  `${GIT_RUNS}(reset\\b.*\\s--(hard|merge|keep)\\b|clean\\b|restore\\b|checkout\\b.*\\s(--|-f|--force|\\.)(\\s|$)|switch\\b.*\\s(-f|--force|--discard-changes)\\b|stash\\s+(drop|clear)\\b|worktree\\s+remove\\b|config\\b.*\\balias\\.)`,
+  String.raw`(^|[\s;&|("'{\\\x2f])(rm|rmdir|del|erase|rd|ri|unlink|shred|Remove-Item|Clear-Content|Clear-Item)(\.exe)?(\s|$|["')}])`,
+  String.raw`(^|[\s;&|(])find\b.*\s-delete\b`,
+  String.raw`\b(sqlcmd|osql|isql|bcp|psql|mysql|mariadb|sqlite3|duckdb|usql|mssql-cli|Invoke-Sqlcmd|Invoke-DbaQuery)\b[\s\S]*\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|DROP|CREATE|ALTER|EXEC|EXECUTE|GRANT|REVOKE|INTO|CALL|COPY|VACUUM|KILL|SHUTDOWN|PRAGMA|RENAME|LOCK|ENABLE|DISABLE)\b`,
+].map((source) => new RegExp(source, 'i'));
+export const KIRO_ASK = ['*git push*', '*git -C * push*', '*git branch -d*', '*git branch -D*', '*git branch --delete*',
+  '*git reset --hard*', '*git reset --merge*', '*git reset --keep*', '*git clean *', '*git restore *', '*git checkout -- *', '*git checkout -f*',
+  '*git checkout --force*', '*git checkout .*', '*git switch -f*', '*git switch --force*', '*git switch --discard-changes*', '*git stash drop*',
+  '*git stash clear*', '*git worktree remove*', '*git config*alias.*',
+  'rm *', '* rm *', '*/rm *','rmdir *', '* rmdir *', 'del *', '* del *', 'erase *', 'rd *', 'ri *', 'unlink *', '* unlink *', 'shred *', '* shred *',
+  '*Remove-Item*', '*Clear-Content*', '*Clear-Item*', '* -delete*'];
+// Kiro's glob as a regex: * is any text, case kept (a case Kiro might not match counts as not covered)
+const KIRO_RE = KIRO_ASK.map((g) => new RegExp(`^${g.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[\\s\\S]*')}$`));
+// whether the tool's own rules prompt for this shell command ('copilot' or 'kiro'); Kiro matches the whole command,
+// Copilot each subcommand
+export function nativeAsk(tool, command) {
+  if (typeof command !== 'string') return false;
+  if (tool === 'kiro') return KIRO_RE.some((re) => re.test(command));
+  return parts(command).flatMap((p) => p.split('|')).some((sub) => COPILOT_ASK.some((re) => re.test(sub)));
+}
+
+// the shell command of a hook payload, or undefined
+export function commandOf(input) {
+  let args = input?.tool_input ?? input?.toolArgs ?? {};
+  if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = { command: args }; } }
+  return args?.command ?? args?.commandLine;
+}
+
 // The decision for one hook payload (Claude Code and Kiro: tool_name/tool_input; Copilot: toolName/toolArgs, a JSON string).
 export function decide(input, root = ROOT) {
   let args = input?.tool_input ?? input?.toolArgs ?? {};
   if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = { command: args }; } }
   const cwd = input?.cwd ?? process.cwd();
-  const command = args?.command ?? args?.commandLine;
+  const command = commandOf(input);
   const toolName = input?.tool_name ?? input?.toolName ?? '';
   const deny = checkToolHardStop(toolName) ?? (typeof command === 'string' ? check(command, cwd, root) : null) ?? checkPaths(args, cwd, root, toolName);
   if (deny) return { decision: 'deny', reason: `Blocked: ${deny}. Give the user the command or query to run instead.` };
