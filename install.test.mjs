@@ -57,6 +57,13 @@ test('no duplicates: the README lists exactly the skills and helpers in setup.js
   for (const f of files) for (const x of sentences) assert.ok(!readFileSync(f, 'utf8').includes(x), `${f} repeats always.md: "${x}"`);
 });
 
+test('the repo state files stay in their caps: context.md up to 500 words, memory.md under 1.5k tokens (characters / 4)', () => {
+  const words = read(REPO, 'docs', 'ai', 'context.md').split(/\s+/).filter(Boolean).length;
+  assert.ok(words <= 500, `docs/ai/context.md has ${words} words; replace stale lines`);
+  const chars = read(REPO, 'docs', 'ai', 'memory.md').replace(/\r\n/g, '\n').length;
+  assert.ok(chars < 6000, `docs/ai/memory.md has ${chars} characters (~${Math.round(chars / 4)} tokens); move superseded or change-log rows to memory-archive.md`);
+});
+
 test('a first install writes every tool format, merges user settings and keeps what is not ours', () => {
   const m = machine();
   // what a machine has before the first install
