@@ -10,17 +10,19 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+        # the README promises Node 22 or newer
+        node: [22, 24]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 24
-      - run: node --test
-      # the failing lines as annotations, readable on the run page and through the API
-      - if: failure()
-        shell: bash
-        run: node --test 2>&1 | grep -E "expected |AssertionError|^not ok|Error:" | head -40 | sed 's/^/::error::/'
+          node-version: ${{ matrix.node }}
+      # one run; on failure its key lines become annotations, readable on the run page and through the API
+      - shell: bash
+        run: |
+          set -o pipefail
+          node --test 2>&1 | tee test.log || { grep -E "expected |AssertionError|^not ok|Error:" test.log | head -40 | sed 's/^/::error::/'; exit 1; }
   secrets:
     runs-on: ubuntu-latest
     steps:

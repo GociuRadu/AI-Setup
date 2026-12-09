@@ -26,10 +26,14 @@ import { resolve, relative, isAbsolute, join, dirname, basename } from 'node:pat
 import { homedir, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-const CLIENT = /\b(sqlcmd|osql|isql|bcp|psql|mysql|mariadb|sqlite3|duckdb|mssql-cli|usql|Invoke-Sqlcmd|Invoke-DbaQuery|pyodbc|pymssql|psycopg2?|pg8000|sqlalchemy|mssql|tedious|oracledb)\b/i;
+const CLIENT = /\b(sqlcmd|osql|isql|bcp|psql|pgcli|mysql|mysqlsh|mariadb|sqlite3|duckdb|mssql-cli|usql|sqlplus|mongosh|Invoke-Sqlcmd|Invoke-DbaQuery|pyodbc|pymssql|psycopg2?|pg8000|sqlalchemy|mssql|tedious|oracledb)\b/i;
 // tools whose job is to write a database
-const WRITE_TOOL = /\b(pg_restore|sqlpackage|mysqlimport|Import-Dba\w+|Write-Dba\w+|Invoke-DbaDbDataMasking|flyway|liquibase|alembic\s+(upgrade|downgrade)|dotnet\s+ef\s+database\s+update)\b/i;
-const WRITE = /\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|DROP|CREATE|ALTER|EXEC|EXECUTE|GRANT|REVOKE|DENY|BACKUP|RESTORE|DBCC|INTO|sp_rename|sp_executesql|sp_configure)\b/i;
+// admin tools that name their server: denied off local and DEV, asked on them (a local _test database)
+const DB_ADMIN = /\b(dropdb|createdb|mysqladmin)\b/i;
+const WRITE_TOOL = /\b(pg_restore|sqlpackage|mysqlimport|Import-Dba\w+|Write-Dba\w+|Invoke-DbaDbDataMasking|flyway|liquibase|alembic\s+(upgrade|downgrade)|dotnet\s+ef\s+database\s+update|prisma\s+migrate\s+(deploy|reset)|knex\s+migrate)\b/i;
+// \copy starts with a backslash, so it sits outside the \b group
+// (mongosh: insertOne, deleteMany, ...)
+const WRITE = /\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|DROP|CREATE|ALTER|EXEC|EXECUTE|GRANT|REVOKE|DENY|BACKUP|RESTORE|DBCC|INTO|sp_rename|sp_executesql|sp_configure|setval|pg_terminate_backend|dblink_exec|xp_cmdshell|(?:insert|update|delete|replace)(?:One|Many))\b|\\copy\b/i;
 // statements that change data or the server without those words, counted only at the start of a statement, so a column
 // or a LIKE '%copy%' in a read does not count
 const WRITE_STMT = /(?:^|;)\s*(?:(?:CALL|COPY|KILL|SHUTDOWN|VACUUM|REINDEX|CLUSTER|REFRESH|OPTIMIZE|FLUSH|LOCK|UNLOCK|RENAME|ATTACH|DETACH|ENABLE|DISABLE|LOAD|REPLACE|UPSERT|DISCARD|REASSIGN|IMPORT)\b|COMMENT\s+ON\b|SET\s+(?:GLOBAL|PERSIST)\b|PRAGMA\s+[\w.]+\s*=)/im;
@@ -40,36 +44,43 @@ const FILES = /(?:\s-[if]\s*|\s-InputFile\s+|\s--file[=\s]+)("[^"]+\.sql"|'[^']+
 const SEARCH = /^\s*(git|grep|egrep|rg|findstr|Select-String|sls|echo|Write-Host|Write-Output|code)\b/i;
 const HARD_STOPS = [
   // -f alone or in a short-flag cluster (-uf); --force-with-lease and +branch
+  // tested on the command with quoted text that holds a space removed (check), so a commit message may name one
   [/^\s*git\b[^|;&]*\spush\b.*(\s--force(-with-lease)?\b|\s-[a-z]*f[a-z]*\b|\s\+\S)/i, 'force-push'],
   // -v alone or in a cluster (-fv, -vf)
   [/\bdown\b.*(\s-[a-z]*v[a-z]*\b|\s--volumes\b)/i, 'deleting Docker volumes (down -v)'],
   [/\bdocker\s+(volume\s+(rm|prune)|system\s+prune)\b/i, 'deleting Docker volumes'],
   [/\bcompose\b.*\b(prod|production|staging|hostinger|monitoring)\b/i, 'a production or staging compose file'],
-  [/\b(release|rollback)\.sh\b/i, 'a release or rollback script'],
+  // run, not read: at the command position, alone or after a shell (`bash scripts/release.sh`, `./release.sh`)
+  [/^(?:(?:bash|sh|zsh|source|\.)(?:\.exe)?\s+(?:-o\s+\S+\s+|-\S+\s+|<\s*)*)?["']?(?:\S*[\\/])?(release|rollback)\.sh\b/i, 'a release or rollback script'],
   // the command word after bareCmd (wrappers, VAR=, paths off): `wsl ssh host`, `Start-Process ssh`, `/usr/bin/ssh host`
   [/^(ssh|scp|sftp)(\.exe)?(["']?\s|$)/i, 'SSH to a server'],
 ];
 // the workspace root (this file is <workspace>/.ai/hooks/guard.mjs), so personal/ is found from any working folder
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 // .env, .env.local, local.env, prod.env, .test.env; examples and templates are fine
-const SECRET = /(^|[\\/\s"'=:])(\.?[\w-]*\.env(\.[\w-]+)*)(?=$|[\s"';|&)])/i;
+// (after @ for curl -d @.env, < for cat <.env, : for git show HEAD:.env)
+const SECRET = /(^|[\\/\s"'=:@,{<])(\.?[\w-]*\.env(\.[\w-]+)*)(?=$|[\s"';|&)])/i;
 const EXAMPLE = /\.(example|sample|template|dist)\b/i;
 // commands that read, write, copy, pack, load or stage a file they name (`. ./.env` and `source .env` load it into the shell)
-const READER = /^\s*(?:(cat|type|gc|Get-Content|Select-String|sls|grep|egrep|rg|findstr|less|more|head|tail|awk|sed|cp|copy|Copy-Item|mv|move|Move-Item|notepad|code|strings|xxd|Format-Hex|base64|source|tar|zip|7z|Compress-Archive|scp|tee|Set-Content|Add-Content|Out-File|dd)\b|\.(?=\s)|git\s+add\b)/i;
+// (jq and yq: the filter, '.env' or '.spec.env', is cut first, in check)
+const READER = /^\s*(?:(cat|type|gc|Get-Content|Select-String|sls|grep|egrep|rg|findstr|less|more|head|tail|awk|sed|sort|diff|cut|nl|od|jq|yq|bat|vim?|nano|curl|wget|cp|copy|Copy-Item|mv|move|Move-Item|notepad|code|strings|xxd|Format-Hex|base64|source|tar|zip|7z|Compress-Archive|scp|tee|Set-Content|Add-Content|Out-File|dd)\b|\.(?=\s)|git\s+(?:add|show|cat-file)\b)/i;
 // commands that overwrite, move, edit in place or delete a file they name
-const WRITER = /^\s*(tee|Set-Content|Add-Content|Out-File|dd|cp|copy|Copy-Item|mv|move|Move-Item|rm|del|erase|rmdir|rd|ri|Remove-Item|Clear-Content|Clear-Item|Rename-Item|ren|New-Item|touch|sed|truncate|chmod)(\.exe)?\b/i;
+const WRITER = /^\s*(tee|Set-Content|Add-Content|Out-File|dd|cp|copy|Copy-Item|mv|move|Move-Item|rm|del|erase|rmdir|rd|ri|Remove-Item|Clear-Content|Clear-Item|Rename-Item|ren|New-Item|touch|sed|truncate|chmod|install|rsync|ln|patch|perl|curl|wget|icacls|attrib)(\.exe)?\b/i;
 // the file a redirect writes (>, >>, >|, >&, 2>); quoted text is matched first and skipped, so a commit message may name one
 const REDIRECT = /"[^"]*"|'[^']*'|\d?>[>|&]?\s*("[^"]*"|'[^']*'|[^\s;|&<>]+)/g;
+// the file a < redirect reads, quoted text skipped the same way
+const INPUT = /"[^"]*"|'[^']*'|<\s*("[^"]*"|'[^']*'|[^\s;|&<>]+)/g;
 
 const SECRETS = new RegExp(SECRET.source, 'gi');
 const isSecret = (text) => [...String(text).matchAll(SECRETS)].some((m) => !EXAMPLE.test(m[2]));
 // words of a command with quotes removed, to test each one as a path
 const tokens = (s) => [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 const outside = (rel) => /^\.\.([\\/]|$)/.test(rel) || isAbsolute(rel);
-const isPersonal = (path, cwd, root = ROOT) => {
-  const rel = relative(root, resolve(cwd, String(path))).replace(/\\/g, '/');
+// from each folder given: a subshell, `cd -` or popd can put the shell back where it started
+const isPersonal = (path, cwd, root = ROOT, ...more) => [cwd, ...more].some((d) => {
+  const rel = relative(root, resolve(d, plain(path))).replace(/\\/g, '/');
   return !outside(rel) && /^personal(\/|$)/i.test(rel);
-};
+});
 // cheap pre-filter before hitting realpathSync on installed guard/hook/permission files
 const HOOK_HINT = /(?:^|[\\/])(?:\.ai|\.kiro|\.copilot|\.claude)(?:[\\/]|$)|guard\.(?:mjs|json)|hook\.mjs|pre-commit|permissions\.yaml|settings\.json/i;
 const PROTECTED_HOOK_MSG = 'installed guard and hook files are protected; edit AI-Setup/ and run node install.mjs instead';
@@ -86,11 +97,15 @@ function writesProtectedHook(stage, cwd, root) {
   const m = WRITER.exec(stage);
   if (!m) return false;
   const cmd = m[1].toLowerCase();
-  const args = tokens(stage).slice(1);
-  if (cmd === 'sed' && !args.some((a) => /^(-[a-zA-Z]*i|--in-place)/i.test(a))) return false;
-  const targets = /^(cp|copy|copy-item)$/.test(cmd)
-    ? args.filter((a) => !/^-/.test(a)).slice(-1)
-    : args;
+  const words = tokens(stage).slice(1);
+  // sed and perl without -i only read
+  if ((cmd === 'sed' || cmd === 'perl') && !words.some((a) => /^(-[a-zA-Z]*i|--in-place)/i.test(a))) return false;
+  // the value of a target flag, glued (-o.ai/x, --target-directory=x) or the next word (-t x)
+  const flagged = words.flatMap((a, i) => /^(-[ot]|--output|--target-directory)$/.test(a) ? [words[i + 1] ?? ''] : (/^(-[ot]|--output=|--target-directory=)(?=[^-=])/.exec(a) ? [a.replace(/^(-[ot]|--output=|--target-directory=)/, '')] : []));
+  // copy-like commands write only the last word (cp src dest) or the target flag; the others every word they name
+  const targets = /^(cp|copy|copy-item|rsync|install|ln)$/.test(cmd)
+    ? [...words.filter((a) => !/^-/.test(a)).slice(-1), ...flagged]
+    : [...words, ...flagged];
   const includeParent = /^(rm|del|erase|rmdir|rd|ri|remove-item|mv|move|move-item|rename-item|ren)$/.test(cmd);
   return targets.some((t) => isProtectedHook(t.replace(/^[\w-]+[=:](?![\\/])/, ''), cwd, root, includeParent));
 }
@@ -107,7 +122,18 @@ const isMdenc = (text) => String(text).split(/[\s,;<>()"'|=]+/).some((w) => /\.m
 const PERSONAL = "this reads or touches the Obsidian vault's Personal folder";
 const WHOLE = "this reads the whole Obsidian vault, Personal folder included; search one folder, for example Learn, instead";
 // the real path, so a short Windows name or a link is seen; for a file that does not exist yet, that of its nearest folder
-const real = (p) => { try { return realpathSync.native(p); } catch { const up = dirname(p); return up === p ? p : join(real(up), basename(p)); } };
+// memoized: a long heredoc names the same folders many times, and a hook process lives for one call
+// a path in a missing folder is missing too, so it costs no file-system call
+const REAL = new Map(), MISSING = new Set();
+const real = (p) => {
+  if (REAL.has(p)) return REAL.get(p);
+  const up = dirname(p);
+  let r;
+  if (up !== p && MISSING.has(up)) { r = join(real(up), basename(p)); MISSING.add(p); }
+  else try { r = realpathSync.native(p); } catch { MISSING.add(p); r = up === p ? p : join(real(up), basename(p)); }
+  REAL.set(p, r);
+  return r;
+};
 // a path as the shell would see it: home folder, temp folder, file:, \\?\, Git Bash drive
 const plain = (path) => String(path).replace(/^(~|\$HOME|\$\{HOME\}|\$env:USERPROFILE|\$\{env:USERPROFILE\}|\$USERPROFILE|%USERPROFILE%)(?=[\\/]|$)/i, () => homedir())
   .replace(/^(\$env:(TEMP|TMP)|\$\{env:(TEMP|TMP)\}|%(TEMP|TMP)%)(?=[\\/]|$)/i, () => tmpdir())
@@ -143,8 +169,13 @@ function vaultCommand(command, cwd, vault) {
     if (inner !== part) seen(vaultCommand(inner.replace(/["')}]\s*$/, ''), dir, vault));
     const walks = TREE.test(part) || SHORT_R.test(part);
     for (const t of tokens(part)) {
+      // speed: a plain word (no separator, dot, wildcard or ~) is only checked by a command that walks a tree, where it can
+      // name the vault folder or one above it
+      if (!walks && !/[\\/.*?[{~]|personal/i.test(t)) continue;
       const value = t.replace(/^[\w-]+=/, '');
       const where = vaultPart(value, dir, vault);
+      // a subshell, `cd -` or popd can put the shell back in the folder it started from
+      if (dir !== cwd && vaultPart(value, cwd, vault) === 'personal') seen('personal');
       const wildcard = READER.test(part) && /[*?{[]/.test(t);
       const reads = t === value && (walks || wildcard);
       if (where === 'personal') seen(where);
@@ -181,24 +212,49 @@ function parts(command) {
   return [...out, cur];
 }
 
+// split one command on | outside quotes, so a commit message may hold one; with an unbalanced quote (don't, or a
+// wrapper's leftover) on every |, so a stray apostrophe hides nothing
+function pipes(part) {
+  const out = [];
+  let cur = '', quote = null;
+  for (const c of part) {
+    if (quote) { if (c === quote) quote = null; } else if (c === '"' || c === "'") quote = c;
+    else if (c === '|') { out.push(cur); cur = ''; continue; }
+    cur += c;
+  }
+  // an escaped quote (echo \" | ssh host \") is not one, so it falls back too
+  return quote || /\\["']/.test(part) ? part.split('|') : [...out, cur];
+}
+// the command a wrapper runs (bash -lc "cd x && git push -f" -> cd x && git push -f) when it holds a list or pipe of
+// its own, else null; the caller checks it as a whole command
+function wrappedList(part) {
+  const inner = unwrapped(part.replace(WRAPPERS, ''));
+  return inner !== part && /&&|\|\||[;|\n]/.test(inner) ? inner : null;
+}
+
 // deny reason for a shell command, or null
 export function check(command, cwd = process.cwd(), root = ROOT) {
   let dir = cwd;
   // each simple command on its own; a pipe keeps its parts together so `x | sqlcmd` is seen
   for (const part of parts(command)) {
     // $( ... ) and `...` run as commands of their own, also inside echo or an assignment
-    for (const [, a, b] of part.matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)) { const r = check(a ?? b, dir, root); if (r) return r; }
+    // (not in single quotes, where the shell keeps them as text: git commit -m 'run `git push` later')
+    for (const [, a, b] of part.replace(/'[^']*'/g, "''").matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)) { const r = check(a ?? b, dir, root); if (r) return r; }
+    const list = wrappedList(part);
+    if (list) { const r = check(list, dir, root); if (r) return r; }
     // per pipe stage, so `echo y | ssh host` is seen; a stage that only prints or searches text is skipped (git is in
     // SEARCH for its messages, so the force-push check, which needs git first, always runs)
-    const hard = part.split('|').flatMap((s) => {
+    const hard = pipes(part).flatMap((s) => {
       const u = bareCmd(s);
-      return HARD_STOPS.filter(([re], i) => re.test(u) && (i === 0 || !SEARCH.test(u)));
+      // force-push: quoted text with a space is a message, other quotes the shell drops (git push "-f")
+      const flags = u.replace(/"[^"]*\s[^"]*"|'[^']*\s[^']*'/g, '""').replace(/"([^"]*)"|'([^']*)'/g, '$1$2');
+      return HARD_STOPS.filter(([re], i) => (i === 0 ? re.test(flags) : re.test(u) && !SEARCH.test(u)));
     })[0];
     if (hard) return `${hard[1]} is a hard stop`;
     // a stage that only prints or searches text (echo "npm publish", grep run_notebook.py) is not a run
-    const userOnly = part.split('|').map(bareCmd).filter((u) => !SEARCH.test(u) && !PRINT.test(u)).flatMap((u) => USER_ONLY.filter(([re]) => re.test(u)))[0];
+    const userOnly = pipes(part).map(bareCmd).filter((u) => !SEARCH.test(u) && !PRINT.test(u)).flatMap((u) => USER_ONLY.filter(([re]) => re.test(u)))[0];
     if (userOnly) return `${userOnly[1]} is run by the user only`;
-    if (part.split('|').some((s) => skipsHooks(bareCmd(s), part))) return 'skipping Git hooks (--no-verify, commit -n, core.hooksPath) turns off the secret scan';
+    if (pipes(part).some((s) => skipsHooks(bareCmd(s), part))) return 'skipping Git hooks (--no-verify, commit -n, core.hooksPath) turns off the secret scan';
     // code an interpreter runs inline: the strings inside it are checked as commands (os.system('git push -f')) and hook targets
     const bare = part.replace(WRAPPERS, '');
     if (INLINE.test(bare)) {
@@ -211,17 +267,20 @@ export function check(command, cwd = process.cwd(), root = ROOT) {
     }
     // a program that only receives an env file (docker compose --env-file local.env) is fine; reading it is not
     // a glob counts when it can match a secret file name (cat *.env, .env.*, .en*)
-    if (part.split('|').some((s) => { const u = bareCmd(s); return READER.test(u) && (isSecret(u) || tokens(u).some((t) => /[*?[]/.test(t) && globMatchesSecret(t))); })) return 'secret files (.env and similar) are never opened by the agent';
-    // also after a wrapper, whose quotes would hide the redirect: bash -c "echo x > .env"
-    if ([part, part.replace(WRAPPERS, '')].some((p) => [...p.matchAll(REDIRECT)].some((m) => m[1] && isSecret(m[1])))) return 'secret files (.env and similar) are never opened by the agent';
+    // URLs (https://dev.env.corp.com) and a jq/yq filter are not files
+    if (pipes(part).some((s) => { const u = bareCmd(s).replace(/\b\w+:\/\/\S*/g, '').replace(/^(\s*[jy]q(?:\.exe)?(?:\s+-\S+)*)\s+("[^"]*"|'[^']*'|\S+)/i, '$1'); return READER.test(u) && (isSecret(u) || tokens(u).some((t) => /[*?[]/.test(t) && globMatchesSecret(t))); })) return 'secret files (.env and similar) are never opened by the agent';
+    // also after a wrapper, whose quotes would hide the redirect: bash -c "echo x > .env"; < reads into any program
+    if ([part, part.replace(WRAPPERS, '')].some((p) => [...p.matchAll(REDIRECT), ...p.matchAll(INPUT)].some((m) => m[1] && isSecret(m[1])))) return 'secret files (.env and similar) are never opened by the agent';
     if ([part, part.replace(WRAPPERS, '')].some((p) => [...p.matchAll(REDIRECT)].some((m) => m[1] && isProtectedHook(m[1].replace(/^["']|["']$/g, ''), dir, root)))) return PROTECTED_HOOK_MSG;
-    if (part.split('|').some((s) => writesProtectedHook(bareCmd(s), dir, root))) return PROTECTED_HOOK_MSG;
-    if (tokens(part).some((t) => /personal/i.test(t) && isPersonal(t.replace(/^[\w-]+[=:](?![\\/])/, ''), cwd, root))) return 'the personal/ folder is private';
+    if (pipes(part).some((s) => writesProtectedHook(bareCmd(s), dir, root))) return PROTECTED_HOOK_MSG;
+    // from the folder a cd moved to, and ~ or $HOME as the shell reads them
+    if (tokens(part).some((t) => /personal/i.test(t) && isPersonal(t.replace(/^[\w-]+[=:](?![\\/])/, ''), dir, root, cwd))) return 'the personal/ folder is private';
     // a stage that only prints or commits text (echo, git commit -m) may name an .mdenc note; reading one may not
-    if (part.split('|').some((s) => { const u = bareCmd(s); return (READER.test(u) || !SEARCH.test(u)) && isMdenc(u); })) return MDENC;
+    if (pipes(part).some((s) => { const u = bareCmd(s); return (READER.test(u) || !SEARCH.test(u)) && isMdenc(u); })) return MDENC;
     const cd = CD.exec(bare);
     if (cd) dir = resolve(dir, plain(cd[1].replace(/^["']|["']$/g, '')));
     if (WRITE_TOOL.test(part) && !SEARCH.test(part)) return 'this tool writes to a database';
+    if (DB_ADMIN.test(part) && !SEARCH.test(part) && !dbTarget(part)) return 'this tool changes a database server that is not local or DEV';
     const sql = sqlWrite(part, dir);
     if (sql && !dbTarget(part)) return `${sql}, on a server that is not local or DEV`;
   }
@@ -239,7 +298,7 @@ function sqlWrite(part, dir) {
   if (clientAt > 0) return 'input piped into a database client';
   const cmd = stages[clientAt];
   if (/\$\(|`/.test(cmd)) return 'command substitution into a database client';
-  if (/\bsource\b|\.read\b|\\i\b/i.test(cmd)) return 'a script run from inside the client';
+  if (/\bsource\b|\.read\b|\\i\b|\bsqlplus\b.*\s@\S/i.test(cmd)) return 'a script run from inside the client';
   if (/\bbcp\b[^|;&]*\s(in|format)\s/i.test(cmd)) return 'bcp in writes to a database';
   // query or script from a variable ($q, %Q%, @file): its text is set elsewhere and cannot be checked
   if (/\s(-Q|-q|-Query|-c|--command|-e|--execute|-i|-f|-InputFile|--file)[=\s]*["']?[$%@]/i.test(cmd)) return 'query text in a variable cannot be checked';
@@ -392,7 +451,7 @@ const GIT_DISCARD = {
 // Git that skips the hooks, and so the secret scan: --no-verify (or a prefix Git accepts), commit -n, core.hooksPath for
 // one command (-c) or written to a config, an alias that skips them, Git config swapped by environment variables; quoted
 // text (a commit message) does not count, a read of core.hooksPath runs
-const NO_VERIFY = /\s--no-veri(f|fy)?(?=[\s="']|$)/;
+const NO_VERIFY = /\s--no-v(?:e(?:r(?:i(?:fy?)?)?)?)?(?=[\s="']|$)/;
 const SKIP_ALIAS = /\balias\.[\w.-]+[=\s]*["']?[^"']*?(--no-veri|[\s"'=]commit\b[^"']*\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$|["']))/i;
 function skipsHooks(stage, part = stage) {
   if (/\bgit\b/i.test(part) && /(^|\s)GIT_CONFIG_(GLOBAL|SYSTEM|NOSYSTEM|COUNT|PARAMETERS)=/.test(part)) return true;
@@ -454,7 +513,8 @@ function deleteAsk(stage, cwd, root) {
 // run by the user only (denied): rare for an agent, and each can reach shared or production systems
 const USER_ONLY = [
   [/\b(run_notebook\.py|seed_lake\.py|copy-from-dev\.ps1)\b|\bdev\.ps1\b.*\b(Notebook|Lake)\b/i, 'running data loaders or notebooks'],
-  [/^\s*((npm|pnpm|yarn|twine|poetry|uv)\s+publish|twine\s+upload|docker\s+push)\b/i, 'publishing'],
+  // flags before the subcommand (pnpm -r publish, npm -w p publish); `publish-docs` is another script and runs
+  [/^\s*(?:(?:npm|pnpm|yarn|twine|poetry|uv|cargo)(?:\s+-{1,2}[\w-]+(?:[=\s][^\s-]\S*)?)*\s+publish(?=\s|$)|twine\s+upload\b|docker\s+(?:image\s+)?push\b|docker\s+buildx\s+build\b.*\s--push\b|dotnet\s+nuget\s+push\b)/i, 'publishing'],
   // cloud CLIs can reach any environment, so even their reads count (unknown environment = PRODUCTION)
   [/^\s*(az|kubectl|helm|terraform)(\.exe)?(\s|$)/i, 'a cloud CLI'],
   // gh that cannot be undone from a PR page; PRs, issues and comments run
@@ -465,16 +525,21 @@ const USER_ONLY = [
 function shellAsk(command, cwd, root) {
   let dir = cwd;
   for (const part of parts(command)) {
-    for (const [, inner] of part.matchAll(/\$\(([^()]*)\)/g)) {
-      const r = shellAsk(inner, dir, root);
+    for (const [, a, b] of part.replace(/'[^']*'/g, "''").matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)) {
+      const r = shellAsk(a ?? b, dir, root);
       if (r) return r;
     }
+    const list = wrappedList(part);
+    if (list) { const r = shellAsk(list, dir, root); if (r) return r; }
+    // text piped into a bare shell runs as commands nobody can read here: echo "git push -f" | sh, curl x | bash
+    if (pipes(part).slice(1).some((s) => /^(sh|bash|zsh|pwsh|powershell|cmd)(\.exe)?(\s+(-\S*|\/\w+))*\s*$/i.test(bareCmd(s).trim()))) return 'text piped into a shell runs as commands and requires approval';
     // check() has already denied writing SQL on any other server
+    if (DB_ADMIN.test(part) && !SEARCH.test(part)) return `this tool changes a ${dbTarget(part) === 'local' ? 'local' : 'DEV'} database server and requires approval`;
     const sql = sqlWrite(part, dir);
     if (sql && dbTarget(part)) return `${sql}, on a ${dbTarget(part) === 'local' ? 'local' : 'DEV'} database, and requires approval`;
     const cd = CD.exec(part.replace(WRAPPERS, ''));
     if (cd) dir = resolve(dir, plain(cd[1].replace(/^["']|["']$/g, '')));
-    for (const s of part.split('|')) {
+    for (const s of pipes(part)) {
       const stage = s.replace(WRAPPERS, '');
       if (PRINT.test(stage)) continue;
       if (INLINE.test(stage)) for (const q of quotedDeep(stage)) { const r = shellAsk(q, dir, root); if (r) return r; }
@@ -529,7 +594,9 @@ export const COPILOT_ASK = [
   `${GIT_RUNS}(reset\\b.*\\s--(hard|merge|keep)\\b|clean\\b|restore\\b|checkout\\b.*\\s(--|-f|--force|\\.)(\\s|$)|switch\\b.*\\s(-f|--force|--discard-changes)\\b|stash\\s+(drop|clear)\\b|worktree\\s+remove\\b|config\\b.*\\balias\\.)`,
   String.raw`(^|[\s;&|("'{\\\x2f])(rm|rmdir|del|erase|rd|ri|unlink|shred|Remove-Item|Clear-Content|Clear-Item)(\.exe)?(\s|$|["')}])`,
   String.raw`(^|[\s;&|(])find\b.*\s-delete\b`,
-  String.raw`\b(sqlcmd|osql|isql|bcp|psql|mysql|mariadb|sqlite3|duckdb|usql|mssql-cli|Invoke-Sqlcmd|Invoke-DbaQuery)\b[\s\S]*\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|DROP|CREATE|ALTER|EXEC|EXECUTE|GRANT|REVOKE|INTO|CALL|COPY|VACUUM|KILL|SHUTDOWN|PRAGMA|RENAME|LOCK|ENABLE|DISABLE)\b`,
+  String.raw`\b(sqlcmd|osql|isql|bcp|psql|pgcli|mysql|mysqlsh|mariadb|sqlite3|duckdb|usql|mssql-cli|sqlplus|mongosh|Invoke-Sqlcmd|Invoke-DbaQuery)\b[\s\S]*(\b(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|DROP|CREATE|ALTER|EXEC|EXECUTE|GRANT|REVOKE|INTO|CALL|COPY|VACUUM|KILL|SHUTDOWN|PRAGMA|RENAME|LOCK|ENABLE|DISABLE|setval|pg_terminate_backend|dblink_exec|xp_cmdshell|(insert|update|delete|replace)(One|Many))\b|\\copy\b)`,
+  String.raw`\bsqlplus\b.*\s@\S`,
+  String.raw`(^|[\s;&|(])(dropdb|createdb|mysqladmin)(\.exe)?\s`,
 ].map((source) => new RegExp(source, 'i'));
 export const KIRO_ASK = ['*git push*', '*git -C * push*', '*git branch -d*', '*git branch -D*', '*git branch --delete*',
   '*git reset --hard*', '*git reset --merge*', '*git reset --keep*', '*git clean *', '*git restore *', '*git checkout -- *', '*git checkout -f*',

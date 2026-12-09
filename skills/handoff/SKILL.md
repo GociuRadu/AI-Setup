@@ -12,7 +12,7 @@ argument-hint: "[next goal or target tool]"
 # Handoff: <topic>
 Written: <date and time>; verify branch, PR and file state before acting
 Project: <folder>; repo <project>/code; branch <name, if known>
-Read first: <project>/docs/ai/context.md, <active plan, if any>
+Read first: <project>/docs/ai/context.md, <active plan, if any>, <open-review file, if any>
 
 Goal: <one sentence>. Done when: <observable check>
 Files in play: <paths>

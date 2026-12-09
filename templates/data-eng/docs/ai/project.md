@@ -5,7 +5,7 @@ Data-engineering project. Stable facts only. Created {{DATE}}. Mark unverified i
 ## At a glance
 - Type: `data-eng`
 - Purpose: <one line>
-- Platform: Azure SQL Database + Synapse Spark 3.5 (Spark 3.5, Delta 3.2, Java 17, Python 3.11; *verify on the pool*); local: SQL Server 2025 container + Spark runner in Docker Engine on WSL2 Debian. Rows that apply in the data skill `platforms.md`: Azure SQL Database, SQL Server 2025 in Docker, Synapse Spark pool, local PySpark.
+- Platform: Azure SQL Database + Synapse Spark (Spark 3.5, Delta 3.2, Java 17, Python 3.11; *verify on the pool*); local: SQL Server 2025 container + Spark runner in Docker Engine on WSL2 Debian. Rows that apply in the data skill `platforms.md`: Azure SQL Database, SQL Server 2025 in Docker, Synapse Spark pool, local PySpark.
 - Code root / Git root: `{{PROJECT}}/code` / `{{PROJECT}}/code`
 - Entry points: <notebooks, pipelines, scripts>
 - Source/target systems: <systems and roles; no credentials>
