@@ -49,7 +49,8 @@ const HARD_STOPS = [
   // -v alone or in a cluster (-fv, -vf)
   [/\bdown\b.*(\s-[a-z]*v[a-z]*\b|\s--volumes\b)/i, 'deleting Docker volumes (down -v)'],
   [/\bdocker\s+(volume\s+(rm|prune)|system\s+prune)\b/i, 'deleting Docker volumes'],
-  [/\bcompose\b.*\b(prod|production|staging|hostinger|monitoring)\b/i, 'a production or staging compose file'],
+  // only with docker or podman in the command, so a list or pattern that names compose and staging is text
+  [/\b(?:docker|podman)(?:\.exe)?\b[^|;&]*\bcompose\b.*\b(prod|production|staging|hostinger|monitoring)\b|\b(?:docker|podman)-compose\b.*\b(prod|production|staging|hostinger|monitoring)\b/i, 'a production or staging compose file'],
   // run, not read: at the command position, alone or after a shell (`bash scripts/release.sh`, `./release.sh`)
   [/^(?:(?:bash|sh|zsh|source|\.)(?:\.exe)?\s+(?:-o\s+\S+\s+|-\S+\s+|<\s*)*)?["']?(?:\S*[\\/])?(release|rollback)\.sh\b/i, 'a release or rollback script'],
   // the command word after bareCmd (wrappers, VAR=, paths off): `wsl ssh host`, `Start-Process ssh`, `/usr/bin/ssh host`
@@ -74,6 +75,9 @@ const INPUT = /"[^"]*"|'[^']*'|<\s*("[^"]*"|'[^']*'|[^\s;|&<>]+)/g;
 const SECRETS = new RegExp(SECRET.source, 'gi');
 const isSecret = (text) => [...String(text).matchAll(SECRETS)].some((m) => !EXAMPLE.test(m[2]));
 // words of a command with quotes removed, to test each one as a path
+// the quoted message of a Git command (git commit -m "...", --message='...')
+// only on subcommands whose -m takes a message (on show, log or diff -m is a flag and the quoted text is a path)
+const GIT_MESSAGE = /(?<=^\s*git\b[^|;&]*\s(?:commit|tag|merge|stash|notes)\b[^|;&]*)\s(?:-[a-z]*m|--message)(?:=|\s+)(?:"[^"]*"|'[^']*')/gi;
 const tokens = (s) => [...s.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 const outside = (rel) => /^\.\.([\\/]|$)/.test(rel) || isAbsolute(rel);
 // from each folder given: a subshell, `cd -` or popd can put the shell back where it started
@@ -274,7 +278,8 @@ export function check(command, cwd = process.cwd(), root = ROOT) {
     if ([part, part.replace(WRAPPERS, '')].some((p) => [...p.matchAll(REDIRECT)].some((m) => m[1] && isProtectedHook(m[1].replace(/^["']|["']$/g, ''), dir, root)))) return PROTECTED_HOOK_MSG;
     if (pipes(part).some((s) => writesProtectedHook(bareCmd(s), dir, root))) return PROTECTED_HOOK_MSG;
     // from the folder a cd moved to, and ~ or $HOME as the shell reads them
-    if (tokens(part).some((t) => /personal/i.test(t) && isPersonal(t.replace(/^[\w-]+[=:](?![\\/])/, ''), dir, root, cwd))) return 'the personal/ folder is private';
+    // a Git message (-m "personal/ stays private") is text, not a path
+    if (tokens(part.replace(GIT_MESSAGE, ' ""')).some((t) => /personal/i.test(t) && isPersonal(t.replace(/^[\w-]+[=:](?![\\/])/, ''), dir, root, cwd))) return 'the personal/ folder is private';
     // a stage that only prints or commits text (echo, git commit -m) may name an .mdenc note; reading one may not
     if (pipes(part).some((s) => { const u = bareCmd(s); return (READER.test(u) || !SEARCH.test(u)) && isMdenc(u); })) return MDENC;
     const cd = CD.exec(bare);
@@ -431,7 +436,8 @@ function bareCmd(s) {
 }
 const PRINT = /^\s*(grep|egrep|rg|findstr|Select-String|sls|echo|Write-Host|Write-Output)\b/i;
 // interpreters running code given inline (python -c, node -e, perl -e, ...)
-const INLINE = /^\s*(python[\d.]*|py|node|deno|bun|perl|ruby|php)(\.exe)?\b[^|]*?\s(-c|-e|--eval|-r|-p)(\s|$)/i;
+// a flag cluster counts too (node -pe, python -Bc)
+const INLINE = /^\s*(python[\d.]*|py|node|deno|bun|perl|ruby|php)(\.exe)?\b[^|]*?\s(-[a-z]*[cepr]|--eval)(\s|$)/i;
 // the strings in a command, and the strings inside those: the inline code, then the commands it runs
 const quoted = (s) => [...String(s).matchAll(/"([^"]*)"|'([^']*)'/g)].map((m) => m[1] ?? m[2]);
 const quotedDeep = (s) => { const one = quoted(s); return [...one, ...one.flatMap(quoted)]; };
@@ -481,6 +487,8 @@ function gitAsk(stage) {
 const DELETE_CMD = /^\s*(rm|del|erase|rmdir|rd|ri|unlink|shred|Remove-Item|Clear-Content|Clear-Item)(\.exe)?(\s|$)/i;
 // deletes that are not the first word: PowerShell blocks, xargs rm, find -delete; their targets are not known here
 const DELETE_ANY = /\b(Remove-Item|Clear-Content|Clear-Item)\b|\bxargs\b.*\b(rm|del|rmdir)\b|\bfind\b.*\s-delete\b/i;
+// an interpreter with no script or inline code reads its code from the pipe
+const STDIN_CODE = /^\s*(python[\d.]*|py|node|deno|bun|perl|ruby|php|pwsh|powershell)(\.exe)?(\s+-\S*)*\s*$/i;
 const DELETE_INLINE = /\b(rmSync|rmdirSync|unlinkSync|fs\.rm|promises\.rm|shutil\.rmtree|os\.(remove|unlink|rmdir))\b|\.unlink\s*\(|\[(?:System\.)?IO\.(?:File|Directory)\]::Delete/i;
 const inTemp = (p) => { const r = relative(real(tmpdir()), real(p)); return r !== '' && !outside(r); };
 // a delete asks unless every path is in the temp folder (and not in the workspace)
@@ -547,7 +555,10 @@ function shellAsk(command, cwd, root) {
       if (git) return git;
       if (DELETE_CMD.test(bareCmd(s))) { const d = deleteAsk(bareCmd(s), dir, root); if (d) return d; }
       else if (DELETE_ANY.test(stage)) return 'deleting files through a pipe or block requires approval';
-      if (DELETE_INLINE.test(part)) return 'deleting files from inline code requires approval';
+      // the stage's own code: its quoted text is a message or a search pattern (inline code was checked above), except
+      // when the command pipes text or a here-string into an interpreter (echo "fs.rmSync('x')" | node, python <<< "...")
+      const code = /<</.test(part) || pipes(part).some((p) => STDIN_CODE.test(bareCmd(p))) ? part : stage.replace(/"[^"]*"|'[^']*'/g, '""');
+      if (DELETE_INLINE.test(code)) return 'deleting files from inline code requires approval';
     }
   }
   return null;

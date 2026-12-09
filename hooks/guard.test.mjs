@@ -146,6 +146,21 @@ const cases = [
     'git push', 'git push origin feature/x', 'git -C Shop/code push', 'git push origin main', 'powershell -c "git push"', 'GIT_TRACE=1 git push origin main', 'git push origin --delete x',
     'git branch -d x', 'git branch -D x', 'git branch --delete x', 'Remove-Item foo', 'rm src/old.py', 'Remove-Item .tmp\\scratch -Recurse -Force', 'rm -rf Shop/code/dist', 'rm .tmp/*',
     'bash -c "rm foo"', 'cmd /c del a.txt', `cd ${join(tmpdir(), 'x')} && cd ${dir} && rm a.txt`),
+  // a delete call is code only outside quotes, in inline code, or in text piped into an interpreter
+  ...sh(A, 'echo "require(\'fs\').rmSync(\'x\')" | node', 'pwsh -c "[IO.File]::Delete(\'x\')"', 'Get-ChildItem | ForEach-Object { [IO.File]::Delete($_) }',
+    'python -c "import shutil; shutil.rmtree(\'x\')"', 'bash -c "node -e \\"fs.unlinkSync(\'x\')\\""'),
+  ...sh(N, "Select-String -Path a.mjs -Pattern 'rmSync|unlinkSync' | ForEach-Object { $_.Line }", 'git commit -m "guard: check rmSync per stage"',
+    "git grep -n 'shutil.rmtree' | Select-Object -First 5", "foreach ($p in 'staging','compose') { $p }", 'git commit -am "compose files for staging"'),
+  ...sh(D, 'bash -c "docker compose -f docker-compose.staging.yml up -d"', 'docker --context x compose -f prod.yml up', 'docker-compose -f prod.yml up'),
+  // a Git message naming personal/ is text; the folder itself stays private
+  [N, 'Bash', { command: 'git commit -m "personal/ stays private"' }, dir], [N, 'Bash', { command: "git commit --message='personal/ notes'" }, dir],
+  [N, 'Bash', { command: 'git stash push -m "personal/ wip"' }, dir],
+  ...['cat "personal/my notes.md"', 'git add personal/x.md', 'git show -m "HEAD:personal/x.md"', 'git log -p -m "personal/x.md"', 'git diff -m "personal/x.md"'].map((command) => [D, 'Bash', { command }, dir]),
+  // inline code behind a flag cluster or a here-string; compose behind a wrapper or as an argument
+  ...sh(A, 'node -pe "require(\'fs\').rmSync(\'x\')"', 'python -Bc "import shutil; shutil.rmtree(\'x\')"', 'echo hi | python -Bc "import os; os.remove(\'x\')"',
+    'FOO=1 python -Bc "import os; os.remove(\'x\')"', 'python <<< "import os; os.remove(\'x\')"'),
+  ...sh(D, 'sudo -u bob docker compose -f prod.yml up', 'watch docker compose -f prod.yml up', 'Start-Process docker -ArgumentList "compose -f prod.yml up"',
+    'docker stack deploy -c docker-compose.prod.yml s'),
   ...['mcp_mlflow_mcp_delete_run', 'mcp_atlassian-mcp_deleteConfluencePage', 'mcp__claude_ai_Gmail__trash_thread', 'mcp_gmail_forward_message', 'mcp__gmail__send_email',
     'mcp_slack_sendMessage'].map((t) => [A, t, {}]),
   // these run: HTTP calls, deletes in the temp folder
