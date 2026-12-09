@@ -1,6 +1,6 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseNote, links, visible, index, checkFile, main } from './vault.mjs';
@@ -142,10 +142,12 @@ test('main reads the vault and project names from the device file and never list
   t.mock.method(console, 'log', (l) => out.push(l));
   t.mock.method(console, 'error', (l) => err.push(l));
   const ws = mkdtempSync(join(tmpdir(), 'ws-'));
+  after(() => rmSync(ws, { recursive: true, force: true }));
   const device = join(ws, '.ai-device.json');
   assert.equal(main([], device), 1);
   assert.match(err[0], /run the install/);
   const vault = mkdtempSync(join(tmpdir(), 'vault-'));
+  after(() => rmSync(vault, { recursive: true, force: true }));
   for (const d of ['.obsidian', 'Learn/Sub', 'Books', 'Personal']) mkdirSync(join(vault, d), { recursive: true });
   writeFileSync(device, JSON.stringify({ vault, projects: ['Shop'] }));
   for (const [p, text] of Object.entries(good())) { mkdirSync(join(vault, p, '..'), { recursive: true }); writeFileSync(join(vault, p), text); }
