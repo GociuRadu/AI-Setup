@@ -11,7 +11,7 @@
 ## Study notes (`type: topic`, in `Learn`)
 
 ### One note per topic
-- `Learn/<Topic>.md` holds the whole topic, diagrams included: no concept notes, no loose picture files.
+- `Learn/<Topic>.md` holds the whole topic, diagrams included: no concept notes, no loose picture files (an SVG from **Diagrams** lives in `Files`).
 - Generic examples only: no names of the user's projects, repos, branches, tickets, systems or people. Use `feat/login`, `PROJ-123`, "a web app".
 - Links go to other topics and to the `Learning map`; say the relation next to the link: `[[Architecture]]: sets the parts a repo ships`. Properties `previous` and `next` are quoted, `"[[Name]]"`, and repeated as a link in the text, because the properties panel is hidden while reading.
 - A canvas for the topic is `Learn/<Topic>.canvas`, linked from the note and from `Learning map`.
@@ -22,9 +22,22 @@
 - Headings are numbered in reading order and state the point in the first words ("1. A change moves through 3 areas"), never "Overview".
 - Section order: the skeleton in [topic.md](topic.md). No questions section and no sources section: `check` flags `[!question]` callouts and footnotes.
 - Commands go inside the steps or table rows that use them, not repeated in a separate block.
+- Built to scan, not to read: bullets and table cells of one line; no paragraph that repeats a table or diagram, no asides ("in meetings", "users feel"); a chain of up to 4 steps is a `flowchart LR`, which takes less space.
+- Code is in the user's stack (`AI/memory.md` of the vault names it), shows the real use case, and is short enough to read at a glance.
 
 ### Diagrams
 - At least 2 Mermaid diagrams, one idea each; a Mermaid diagram is the note's picture. Pick by the question: steps or a decision `flowchart TD`; who calls whom `sequenceDiagram`; states `stateDiagram-v2`; data `erDiagram`; branches over time `gitGraph`; 2 axes `quadrantChart`; time `timeline`; parts of one thing `mindmap`.
 - At most 10 nodes, and `flowchart LR` only up to 4: wider ones are unreadable on a phone. Short labels; `<br>` is allowed inside a label.
-- No colours in Mermaid unless the user asks: the theme sets them for dark and read mode.
-- An image the user already has may be embedded (`![[name.svg|480]]`, one sentence under it). An SVG has `viewBox="0 0 W H"` with W at most 520, a `<title>`, text at least 16 px, plain shapes and text only.
+- A diagram shows one real case with its values on the labels, so it reads without the text: `POST /votes` → `200 OK`, `42 % 4 = 2`, `2 s` before and `4 ms` after an index, `429`. A before/after pair is 2 subgraphs side by side.
+- A subgraph is a card: its title, then a tagline of 3 to 6 words, `"load balancer<br>shares the requests"`.
+- Shapes by role: `[("DB")]` database, `{{"LB"}}` load balancer or router, `["server"]` server or service, `(["queue"])` queue or message, `(("user"))` client.
+- Colours only through these outline classes, which read in dark and light mode: `focus` marks the one node or path to notice (and `linkStyle <n> stroke:#f5a524,stroke-width:2px` its arrow), `data` stores, `route` traffic and routing, `fail` errors. Leave the rest uncoloured.
+  ```
+  classDef focus fill:transparent,stroke:#f5a524,stroke-width:2px
+  classDef data fill:transparent,stroke:#2bb3a3
+  classDef route fill:transparent,stroke:#9b7bea
+  classDef fail fill:transparent,stroke:#e5484d
+  ```
+- A request flow numbers each arrow (`"3. POST /votes"`) to match a numbered step list under it; the first steps a request really takes (DNS, CDN) are not skipped.
+- A diagram the industry names (use case, C4, class, ERD, user flow) is drawn in that notation's usual look, so the reader learns to recognise it: `classDiagram` and `erDiagram` with fields; a use case (stick figure, ovals, system box) or C4 (blue boxes, person shape, grey external system) is a hand-made SVG in `Files`, because Mermaid has no use case diagram and its C4 renders tiny.
+- An image the user already has may be embedded (`![[name.svg|480]]`, one sentence under it). An SVG has `width` and `height` set, `viewBox="0 0 W H"` with W at most 520, a `<title>`, text at least 16 px, plain shapes and text only.

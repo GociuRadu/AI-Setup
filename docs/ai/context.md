@@ -11,6 +11,7 @@ Current state and open work. Keep under ~500 words (`install.test.mjs` fails abo
 - Work laptop: `gitleaks` active via global `core.hooksPath` (`work/.ai/hooks/git`), Copilot + Kiro installed, `.vscode/settings.json` fixed (removed `"/.*/": true` terminal autoApprove), tooling quirks in `work/.ai/tooling.md`.
 - Home laptop: Claude Code and Kiro only (`.ai-device.json` `tools: { copilot: false }`).
 - CI without `gh`: `https://api.github.com/repos/GociuRadu/AI-Setup/commits/<sha>/check-runs`.
+- 2026-12-13: `skills/obsidian/notes.md` Diagrams are card-style (real values on labels, card subgraphs, shapes by role, 4 outline classes), request flows number each arrow, named diagram types use their usual notation (use case and C4 as SVG in `Files`); Scanning got "built to scan" and "code in the user's stack". User's request; tests 52/52, installed, committed on `rules-trim`.
 
 ## Open work
 
