@@ -4,7 +4,7 @@ Current state and open work. Keep under ~500 words (`install.test.mjs` fails abo
 
 ## Current state
 
-- Updated: 2026-12-09.
+- Updated: 2026-12-15: always.md has a prompt score (N/10 plus the one fix) at the end of every reply to a new request; user's request.
 - Git: PRs #20 (v2.1), #21 and #22 (`fewer-approvals`) are merged into `main`.
 - Merged at `3c676f3`, CI green (11/11): [fewer approvals](plans/2026-12-09-fewer-approvals.md) (tools ask only for pushes, deletes, discarding Git, local/DEV SQL writes), [review round](plans/2026-12-09-review-round.md) (rules cut, 24 guard and reviewer fixes, visual README) and the `security` helper (on request only); home laptop installed, `--check` exit 0.
 - Rules and docs optimization ([plan](plans/2026-12-09-rules-docs-optimization.md)): pass 1 done and installed, uncommitted on `fewer-approvals`; always.md 1,632 -> 1,484 words, memory.md 5,820 characters, cap test and guard quoted-text fixes in, `node --test` 52/52, `--check` exit 0.
