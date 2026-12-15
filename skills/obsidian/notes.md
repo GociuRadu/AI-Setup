@@ -8,13 +8,13 @@
 - Links: `[[Name]]` to notes that exist; in a table a label needs `\|`: `[[NFR\|quality]]`. A page of a book in `Books`: `[[file.pdf#page=12|p. 12]]`, only after reading that page. PDFs are not synced, so a link to one missing on this device stays as it is. A video links to the second: `https://www.youtube.com/watch?v=ID&t=90s`.
 - Callouts: `abstract` bottom line, `example` worked case, `warning` mistake, `quote` how to say it, `info` depth. Fold with `-`. No HTML.
 
-## Study notes (`type: topic`, in `Learn`)
+## Study notes (`type: topic`, in `code`)
 
 ### One note per topic
-- `Learn/<Topic>.md` holds the whole topic, diagrams included: no concept notes, no loose picture files (an SVG from **Diagrams** lives in `Files`).
+- `code/<Topic>.md` holds the whole topic, diagrams included: no concept notes, no loose picture files (an SVG from **Diagrams** lives in `Files`).
 - Generic examples only: no names of the user's projects, repos, branches, tickets, systems or people. Use `feat/login`, `PROJ-123`, "a web app".
 - Links go to other topics and to the `Learning map`; say the relation next to the link: `[[Architecture]]: sets the parts a repo ships`. Properties `previous` and `next` are quoted, `"[[Name]]"`, and repeated as a link in the text, because the properties panel is hidden while reading.
-- A canvas for the topic is `Learn/<Topic>.canvas`, linked from the note and from `Learning map`.
+- A canvas for the topic is `code/<Topic>.canvas`, linked from the note and from `Learning map`.
 
 ### Scanning
 - At most 1500 visible words (folded callouts and code do not count). Paragraphs: at most 2 sentences, 50 words.

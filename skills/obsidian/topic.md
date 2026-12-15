@@ -54,6 +54,3 @@ stateDiagram-v2
 | Term | Means |
 |---|---|
 | <term> | <plain words> |
-
-## In my own words
-

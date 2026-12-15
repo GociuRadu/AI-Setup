@@ -84,13 +84,16 @@ test('each broken study-note rule gives its own warning', () => {
     [swap('One sentence.', '<details>x</details>'), /<details>: HTML/],
     [swap('One sentence.', '<one sentence>'), /<one sentence>: HTML or a placeholder/],
     [swap('\`\`\`mermaid\nstateDiagram-v2\n  [*] --> Open\n\`\`\`', '| a | b |'), /needs at least 2 Mermaid diagrams/],
-    [swap('## In my own words', '## Mine'), /needs a "## In my own words"/],
     [swap('type: topic', 'type: topic\nnext: "[[C1]]"\nprevious: "[[C5x]]"'), /property link \[\[C5x\]\] also needs a link in the text/],
     [swap('updated: 2026-11-24', 'updated: today'), /property updated must be/],
     [swap('[[Books/b.pdf#page=3|p. 3]]', '[[Books/b.pdf#p3|p. 3]]'), /needs #page=<number>/],
     [(f) => { delete f['Learn/Learning map.md']; }, /not linked from a map note/],
   ];
   for (const [change, re] of cases) assert.match(scan(change).join('\n'), re);
+});
+
+test('a heading inside a code block is not a section of the note', () => {
+  assert.deepEqual(scan(swap('2. Second.', '2. Second.\n\n```markdown\n## What and why\n```')), []);
 });
 
 test('a link into the private folder is neither read nor flagged, nor is the user\'s own section', () => {

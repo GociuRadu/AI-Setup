@@ -124,7 +124,7 @@ function vaultOf(root) {
 const MDENC = 'encrypted .mdenc notes are never opened by the agent';
 const isMdenc = (text) => String(text).split(/[\s,;<>()"'|=]+/).some((w) => /\.mdenc$/i.test(w));
 const PERSONAL = "this reads or touches the Obsidian vault's Personal folder";
-const WHOLE = "this reads the whole Obsidian vault, Personal folder included; search one folder, for example Learn, instead";
+const WHOLE = "this reads the whole Obsidian vault, Personal folder included; search one folder, for example code, instead";
 // the real path, so a short Windows name or a link is seen; for a file that does not exist yet, that of its nearest folder
 // memoized: a long heredoc names the same folders many times, and a hook process lives for one call
 // a path in a missing folder is missing too, so it costs no file-system call

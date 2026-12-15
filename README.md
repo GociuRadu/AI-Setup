@@ -56,7 +56,7 @@ Type `/<name>`, or describe the task and the matching skill loads.
 | `/review` | Review code (Code and Spec separately), a security review with `/review security`, find a bug's cause, explain code, or list shortcuts; modes `review`, `bug`, `analyze`, `debt`. A `fix first` review leaves an open-review file in `docs/ai/reports/` that the next review checks off |
 | `/pr` | Write a pull request title and body: Summary, Before/After evidence, merge risk and what was not tested, following the repo's PR template |
 | `/data` | Design or review data models, DDL, migrations, loads and Spark notebooks |
-| `/obsidian` | Write or edit vault notes, Bases and Canvas files; researched study notes in `Learn` |
+| `/obsidian` | Write or edit vault notes, Bases and Canvas files; researched study notes in `code` |
 | `/confluence-project` | Read or update a project's Confluence page from its link |
 | `/handoff` | Update the project's `context.md` and print a short brief for a new chat or agent |
 | `/improve` | Turn repeated failures from real sessions into the smallest edit to this setup |

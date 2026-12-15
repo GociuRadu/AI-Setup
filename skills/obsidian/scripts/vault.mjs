@@ -156,13 +156,12 @@ function checkTopic(path, vi, banned, warn) {
   if (!bottom) warn('must start with a > [!abstract] callout');
   else if (words(bottom[1].replace(/^>/gm, '')) > LIMIT.bottom) warn(`the first callout is over ${LIMIT.bottom} words`);
   if (words(seen) > LIMIT.words) warn(`${words(seen)} visible words (at most ${LIMIT.words}): move depth to folded callouts`);
-  for (const s of body.split(/^## /m).slice(1)) {
+  for (const s of body.replace(/^```[\s\S]*?^```/gm, (b) => b.replace(/^#/gm, ' #')).split(/^## /m).slice(1)) {
     if (/^In my own words\s*$/.test(s.split('\n')[0])) continue;
     if (!/^```mermaid|^(> )?\||^!\[\[|^\d+\. /m.test(s.slice(s.indexOf('\n') + 1))) warn(`section "${s.split('\n')[0]}" has no diagram, table, picture or steps`);
   }
   if (mermaids(body).length < 2) warn('needs at least 2 Mermaid diagrams');
   if (/^> \[!question\]/m.test(body)) warn('no question callouts: the note holds only what is used');
-  if (!/^## In my own words$/m.test(body)) warn('needs a "## In my own words" section');
   const linked = Object.entries(vi.notes).some(([, n]) => n.meta.type === 'map' && links(n.body).some((l) => l.target.toLowerCase() === name.toLowerCase()));
   if (!linked) warn('is not linked from a map note');
 }
